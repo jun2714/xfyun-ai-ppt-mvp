@@ -28,7 +28,7 @@ def teaching_page_role(outline):
         return "compare"
     if role in {"recap", "ending-scene"} or contract.interaction_type == "recall":
         return "recap"
-    if contract.interaction_type == "match":
+    if role == "matching" or contract.interaction_type == "match":
         return "matching"
     if contract.interaction_type == "classify":
         return "classify"

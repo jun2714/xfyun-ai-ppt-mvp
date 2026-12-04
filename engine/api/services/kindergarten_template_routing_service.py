@@ -251,6 +251,7 @@ def _resolve_education_pack(plan, content_mode, instructions, topic, available_t
     from templates.v2.schema import get_template_schema
     from models.presentation_layout import PresentationLayoutModel, SlideLayoutModel
     from utils.layout_compatibility import LayoutCompatibilityError, get_allowed_layout_indices_for_outline
+    from services.classroom_content_mapping import preferred_classroom_layout
 
     teacher = content_mode == "training"
     fallback = "teacher-training" if teacher else "kindergarten-classroom"
@@ -324,8 +325,21 @@ def _resolve_education_pack(plan, content_mode, instructions, topic, available_t
                 template="", reason="当前没有可自动匹配的教研模板，请手动选择可用模板。" if teacher else
                 "当前没有可自动匹配的课堂模板，请手动选择可用模板。", scores={},
             )
-    ranked = sorted(eligible, key=lambda key: -scores[key])
     outline = plan.to_presentation_outline()
+    game_pack = available_templates.get("classroom-game") if available_templates is not None else None
+    has_matching_layout = available_templates is None or (
+        game_pack is not None and isinstance(game_pack.layouts, dict)
+        and any(isinstance(layout, dict) and layout.get("id") == "classroom_cards_matching_6"
+                for layout in game_pack.layouts.get("layouts", []))
+    )
+    if "classroom-game" in eligible and has_matching_layout and any(
+        preferred_classroom_layout(slide, six_card_matching=True) == "classroom_cards_matching_6"
+        for slide in outline.slides
+        if slide.content_contract.classroom_role == "matching" and len(slide.content_contract.screen_points) == 6
+    ):
+        scores["classroom-game"] = max(scores.values()) + 1
+        reasons["classroom-game"] = "本课有三组图文配对，推荐能分开显示六张卡片的游戏探索版式"
+    ranked = sorted(eligible, key=lambda key: -scores[key])
     failures = []
     for key in ranked:
         template = available_templates[key] if available_templates is not None else build_education_pack(key)

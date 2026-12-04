@@ -1,5 +1,6 @@
 """Deterministic screen/teacher/visual mapping for the code-owned classroom pack."""
 import re
+from itertools import permutations
 
 from templates.kindergarten_classroom import CLASSROOM_LAYOUT_PREFIX
 from utils.template_text_capacity import locked_text_fits_field
@@ -52,13 +53,35 @@ def _bound_assets(contract, points):
     return assets
 
 
-def preferred_classroom_layout(outline, slide_index=0):
+def _matching_card_order(contract, points):
+    """Resolve six distinct, explicitly named cards; never infer a match from position."""
+    if contract.classroom_role != "matching" or len(points) != 6 or len(set(points)) != 6:
+        return []
+    pairs = {contract.game_options.get(key, key): contract.game_options.get(value, value)
+             for key, value in contract.game_answer_map.items()}
+    if len(pairs) != 3 or len(set(pairs.values())) != 3 or set(pairs) & set(pairs.values()):
+        return []
+    if set(points) != set(pairs) | set(pairs.values()):
+        return []
+    sources = [point for point in points if point in pairs]
+    candidates = [point for point in points if point not in pairs]
+    # Never align the two answer columns row-for-row, even if the draft did.
+    for order in permutations(candidates):
+        if all(pairs[source] != target for source, target in zip(sources, order)):
+            return sources + list(order)
+    return []
+
+
+def preferred_classroom_layout(outline, slide_index=0, *, six_card_matching=False):
     if (
         outline.content_contract
         and outline.content_contract.classroom_role == "cover-scene"
     ):
         return "classroom_cover"
     _, points, _, unchanged = screen_roles(outline)
+    if (six_card_matching and unchanged and _matching_card_order(outline.content_contract, points)
+            and _bound_assets(outline.content_contract, points)):
+        return "classroom_cards_matching_6"
     if unchanged and len(points) in (2, 3, 4) and _bound_assets(outline.content_contract, points):
         return f"classroom_cards_{len(points)}"
     side = "left" if slide_index % 2 == 0 else "right"
@@ -125,8 +148,12 @@ def _cover_prompt(title, *, assets=(), training=False, template_style=None):
         + "；".join(f"{asset.semantic_label}：{asset.description or ''}" for asset in assets)
         + "。"
         f"{style}。根据主题选择相关幼儿活动、教具和环境，画面温暖、主体准确。"
-        "标题中的悬念道具不能替代实际教学对象，人物不是必需元素。"
-        "16:9 全幅插画，主要人物和教学对象放在左侧及左下方；"
+        "标题中的悬念道具不能替代实际教学对象。只呈现一幅场景，不把全课各页元素拼成合影。"
+        + ("教研确需人物时只画一个清楚的工作场景，动作和身体完整。" if training else
+           "先考虑只画能代表本课目标的对象和环境。"
+           "只有主题确实需要儿童时才加入，优先一名儿童，人物完整，同在一个明确空间，"
+           "头、肩、手和窗台、桌边互不交叠；不要让身体穿过窗玻璃或家具。")
+        + "16:9 全幅插画，主要人物和教学对象放在左侧及左下方；"
         "右侧约一半为浅色安静背景，将由编辑器覆盖原生标题面板。"
         "只生成无字背景，不要绘制标题、面板、标语、汉字、英文、字母、数字、"
         "伪文字、标签、书封文字、标志或水印。所有标题另由可编辑文字层呈现。"
@@ -141,6 +168,10 @@ def build_classroom_content(schema, outline):
         raise ValueError("不是课堂专用版式。")
     title, points, cue, unchanged = screen_roles(outline)
     contract = outline.content_contract
+    if layout_id == "classroom_cards_matching_6":
+        points = _matching_card_order(contract, points)
+        if not unchanged or not points:
+            raise ValueError("六卡配对需要三组明确的待配对象和候选项。")
     representation = visual_representation(contract) if unchanged and not training else "illustration"
     if unchanged and not training and contract.visual_representation == "realistic":
         issue = observation_identity_issue(contract.asset_contracts)

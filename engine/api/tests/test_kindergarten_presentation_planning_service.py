@@ -155,9 +155,9 @@ def test_lesson_prompt_requires_cross_slide_coherence():
     assert "先教后练" in system_prompt
     assert "前面提出的问题必须在后面得到明确回应" in system_prompt
     assert "结尾回顾必须回扣 lesson_goals" in system_prompt
-    assert "幼儿惊喜感与幻想表达" in system_prompt
+    assert "开场与幼儿参与" in system_prompt
     assert "忠于这些锚点、孩子愿意参与" in user_prompt
-    assert "儿童惊喜钩子" in user_prompt
+    assert "不套固定来信" in user_prompt
 
 
 def test_classroom_prompt_uses_generic_topic_semantic_anchors():
@@ -919,3 +919,26 @@ def test_classroom_cover_keeps_child_title_instead_of_generation_prompt():
     assert result.slides[0].screen_content.title == "森林里来一封信，谁是自然小侦探？"
     assert result.slides[0].slide_type == "cover-scene"
     assert not result.slides[0].screen_content.title.lower().endswith("ppt")
+
+
+def test_classroom_cover_normalization_drops_incompatible_realistic_requirement():
+    plan = _plan()
+    plan.slides[0].visual_representation = "realistic"
+    cover = planning_service._ensure_cover_contract(plan, "classroom").slides[0]
+    assert cover.visual_representation == "illustration"
+    assert cover.assets[0].role == "background"
+    assert cover.screen_content.points.count("幼儿园集体教学") == 1
+
+
+def test_planner_normalizes_missing_asset_id_without_inventing_subject_or_answer():
+    from services.kindergarten_lesson_planning_service import _normalize_planner_payload
+
+    raw = {"slides": [{"game": {"answer_key": None}, "assets": [
+        {"semantic_label": "绘本场景", "observation_subjects": None},
+        {"slot": "asset-1", "semantic_label": "耳廓狐", "qa_required": False,
+         "observation_subjects": [{"name": "耳廓狐", "environment": "沙漠", "distinguishing_features": ["大耳朵"]}]},
+    ]}]}
+    slide = _normalize_planner_payload(raw)["slides"][0]
+    assert slide["assets"][0] == {"slot": "asset-1-local", "semantic_label": "绘本场景", "observation_subjects": []}
+    assert slide["assets"][1]["slot"] == "asset-1" and slide["assets"][1]["qa_required"]
+    assert slide["game"]["answer_key"] is None

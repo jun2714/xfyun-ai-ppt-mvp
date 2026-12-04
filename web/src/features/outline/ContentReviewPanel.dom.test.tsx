@@ -178,7 +178,8 @@ describe("content review interactions", () => {
     await user.click(button("查看第 2 页"));
     const editor = screen.getByRole("textbox", { name: "儿童屏幕内容" }) as HTMLTextAreaElement;
     await waitFor(() => {
-      expect(editor.value).toContain("认识海龟");
+      expect((screen.getByRole("textbox", { name: "本页标题" }) as HTMLInputElement).value).toBe("认识海龟");
+      expect(editor.value).toContain("找出海龟的四肢");
       expect(document.activeElement).toBe(editor);
     });
     expect(http.count("POST")).toBe(0);
@@ -207,11 +208,11 @@ describe("content review interactions", () => {
     const user = userEvent.setup();
     renderEditor();
     await waitFor(() => expect(button("检查并修订").disabled).toBe(false));
-    const editor = screen.getByRole("textbox", { name: "儿童屏幕内容" }) as HTMLTextAreaElement;
+    const title = screen.getByRole("textbox", { name: "本页标题" }) as HTMLInputElement;
     await user.click(button("检查并修订"));
     await waitFor(() => expect(button("采用修订稿（1 页）").disabled).toBe(false));
 
-    expect(editor.value).toContain("海底观察");
+    expect(title.value).toBe("海底观察");
     expect(http.count("POST", `${BASE}/review/apply`)).toBe(0);
     expect(http.count("PUT")).toBe(0);
     const reviewRequest = http.calls.find((call) => call.path === `${BASE}/review`);
@@ -223,7 +224,7 @@ describe("content review interactions", () => {
     expect(screen.getByText("修订后")).not.toBeNull();
 
     await user.click(button("采用修订稿（1 页）"));
-    await waitFor(() => expect(editor.value).toContain("海洋小侦探"));
+    await waitFor(() => expect(title.value).toBe("海洋小侦探"));
     await waitFor(() => expect(button("修订稿已采用").disabled).toBe(true));
     expect(http.count("POST", `${BASE}/review`)).toBe(1);
     expect(http.count("POST", `${BASE}/review/apply`)).toBe(1);
@@ -280,7 +281,8 @@ describe("content review interactions", () => {
     await user.click(button("采用修订稿（1 页）"));
     await waitFor(() => expect(http.count("GET", OUTLINE_PATH)).toBe(1));
     const editor = screen.getByRole("textbox", { name: "儿童屏幕内容" }) as HTMLTextAreaElement;
-    expect(editor.value).toContain("海底观察");
+    const title = screen.getByRole("textbox", { name: "本页标题" }) as HTMLInputElement;
+    expect(title.value).toBe("海底观察");
     expect(editor.readOnly).toBe(true);
     expect(button("确认生成").disabled).toBe(true);
     expect(button("保存草稿").disabled).toBe(true);
@@ -289,7 +291,7 @@ describe("content review interactions", () => {
 
     await act(async () => { pendingOutline.resolve(jsonResponse(persisted)); });
     await waitFor(() => {
-      expect(editor.value).toContain("海洋小侦探");
+      expect(title.value).toBe("海洋小侦探");
       expect(editor.value).toContain("其他老师后续保存的观察问题");
       expect(editor.readOnly).toBe(false);
       expect(button("确认生成").disabled).toBe(false);
@@ -330,14 +332,15 @@ describe("content review interactions", () => {
     expect(read?.signal?.aborted).toBe(true);
     expect(screen.getByText(/暂时无法同步服务器已保存的大纲/)).not.toBeNull();
     const editor = screen.getByRole("textbox", { name: "儿童屏幕内容" }) as HTMLTextAreaElement;
-    expect(editor.value).toContain("海底观察");
+    const title = screen.getByRole("textbox", { name: "本页标题" }) as HTMLInputElement;
+    expect(title.value).toBe("海底观察");
     expect(editor.readOnly).toBe(true);
     expect(button("确认生成").disabled).toBe(true);
     expect(button("重新确认采用结果").disabled).toBe(false);
 
     fireEvent.click(button("重新确认采用结果"));
     await settleTimers();
-    expect(editor.value).toContain("海洋小侦探");
+    expect(title.value).toBe("海洋小侦探");
     expect(editor.readOnly).toBe(false);
     expect(http.count("POST", `${BASE}/review/apply`)).toBe(1);
     expect(http.count("GET", OUTLINE_PATH)).toBe(2);
@@ -394,7 +397,7 @@ describe("content review interactions", () => {
     confirmed = true;
     fireEvent.click(button("重新确认采用结果"));
     await settleTimers();
-    expect(editor.value).toContain("海洋小侦探");
+    expect((screen.getByRole("textbox", { name: "本页标题" }) as HTMLInputElement).value).toBe("海洋小侦探");
     expect(editor.readOnly).toBe(false);
     expect(button("确认生成").disabled).toBe(false);
     expect(http.count("POST")).toBe(1);

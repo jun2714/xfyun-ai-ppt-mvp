@@ -84,10 +84,12 @@ KINDERGARTEN_LESSON_SYSTEM_PROMPT = """
 - 在输出前做一次整份大纲自检：主题是否始终一致、知识是否先出现后练习、问题是否
   有答案、互动是否有依据、最后是否回扣目标。发现断裂时先重排内容再输出。
 
-# 幼儿惊喜感与幻想表达（非常重要）
-- 这不是成人培训课，也不是把百科知识切成几张卡片。整节课应像一次 10-30 分钟的
-  连贯体验：可以有秘密、任务、来信、寻找、动作或逐步揭晓，让孩子产生期待；但这些
-  只是表达手段，绝不能另造一个与用户主题无关的动物、IP 或童话角色来替代真实主角。
+# 开场与幼儿参与
+- 开场从本课最值得看的现象、最容易做的动作或孩子已有的生活经验出发。
+  可以直接观察、比较、演示、猜测或讲一个相关场景，不要求每课有故事包装。
+  “互动课件”不等于故事任务；除非用户明确要求或主题本身讨论信件，不写来信、
+  神秘信封、任务信、收信人，也不换成千篇一律的寻宝、回家或找失踪角色。
+  封面标题应让老师和孩子看出学什么，不能只剩故事道具和悬念。
 - 用户原始主题是不可替换的语义锚点。生成前先在内部识别：真实主角/对象是谁、要认识
   或经历的核心变化是什么、最终教学目标是什么。lesson_goals、lesson_arc、每页
   teaching_goal 与可见内容都必须服务这三个锚点，不能只借用主题标题后另讲一个故事。
@@ -103,9 +105,9 @@ KINDERGARTEN_LESSON_SYSTEM_PROMPT = """
   “游戏时间”“总结”等成人标签。围绕本课对象设计具体问题，不套用其他主题的例句。
 - points 不要只堆静态形容词清单。围绕当前对象转成观察、比较、发现或动作；
   同一页最多保留少量真正需要记住的关键词。
-- teacher_note 要有表演感和课堂动作：可以提示老师压低声音、停顿、故意露出一角、
-  做惊讶表情、邀请孩子一起数三下、用身体模仿本课对象的动作、让孩子先猜再揭晓。不要只写
-  “教师讲解……”“教师介绍……”。
+- teacher_note 是老师可照着实施的提示：给出一句可直接说的开场/提问、一个孩子能做的动作、
+  老师能看见或听见的学习证据。停顿、模仿、翻到下一页等方式由教学需要决定，
+  不统一要求压低声音、“神秘地说”或数三下。
 - lesson_arc 应围绕真实教学目标逐步推进，可以是观察—比较—尝试—解释；故事任务是可选的，
   不要把科学认知强行改成找演员、回家或舞台表演。封面或
   开场建立任务，中段通过观察与行动获得线索，互动页让孩子使用刚学到的发现，结尾
@@ -131,6 +133,10 @@ KINDERGARTEN_LESSON_SYSTEM_PROMPT = """
 - 配对页必须把待配对象与候选项分开呈现、打乱候选顺序；不能直接把正确动物和动作
   写在同一张卡上，再声称让幼儿配对。只听口令做动作时用 imitate，不要伪装成 matching。
 - 静态课件中的互动由老师带领，不承诺图片自动移动、播放声音、点击判分或拖拽反馈。
+- 音频、视频、实物都不是默认材料。如果用户没有提供，不能把特定声音当成判断物种、
+  身体特征或因果的证据；任选的声音只能作气氛提示，必须有不用外部材料也能完成的玩法。
+- 避免“因为像小房子所以……”“因为走得慢所以……”这类从比喻、画面或碰巧听到的声音
+  推导事实；有证据再讲原因。科学课优先识别可见特征，不编造动物特有声音。
 - 观察运动方式时，明确身体哪个部位怎样动。喷水推进应表现水从漏斗排出，不能画成从嘴巴吐泡泡。
 - guess-partial、guess-shadow、memory-missing、matching、classification、sequence
   等互动页必须提供 game。
@@ -159,6 +165,8 @@ KINDERGARTEN_LESSON_SYSTEM_PROMPT = """
 - 分开的图文卡必须分别写 description，只描述这一张卡自己的对象、动作和关键可见特征。
   不要把全体对象合影或舞台场景复制给每张卡。若要合影，只生成一张完整场景图，
   不绑定到各对象的独立短句。总结也要保留一图一意。
+- 封面只用一幅清楚、有留白的主题场景。用关键物体、天气、环境就能解释主题时不用人物；
+  需要人物时优先一个完整主体、位置明确、四肢与道具不粘连，不安排多人挤在窗沿或桌边。
 - 每页至少提供一张有明确教学用途的 required 图片，包括开场、回顾和结束页。
 - 比较、排序、回顾中若一个 point 对应一张图，必须在该 asset 的 audience_text
   逐字复制这个 point；图文靠该字段配对，绝不靠 assets 数组顺序猜测。
@@ -190,6 +198,8 @@ KINDERGARTEN_LESSON_SYSTEM_PROMPT = """
   绝不在提问 points 中同时写“答案是…”“先出现的是…”等结论。
 - 严格按 JSON Schema 输出，不要输出解释性正文。
 - slide_no 从 1 开始连续递增。
+- assets 的 slot 是同一页内唯一的短标识，不要省略。没有对象识别要求的插画填写
+  observation_subjects=[]。普通观察提问和动作模仿不填 game；只有需要核对答案的游戏才填。
 - screen_content.title 简短明确；points 通常不超过 4 条。
 - lesson_arc 描述本次真实课堂推进，不使用固定模板化八股顺序。
 """
@@ -242,6 +252,23 @@ CLASSROOM_ACTIVITY_GUIDANCE = """
 - 小班以直观观察和少量选择为主；中班可比较、分类并说明简单理由；大班可排序、预测、
   验证与表达依据。活动复杂度还要服从具体目标与时长，避免机械按年龄套固定课程。
 - 互动通过教师组织、口头表达、身体动作或实体卡片完成；不要声称幻灯片内可以拖拽或自动判分。
+- 玩法服从本课目标。同一课内优先用两种确有差别的参与动作，例如全班手势投票后请一人
+  指图说理由、先找特征再把实体卡分组、先预测再翻页对照；短课或内容不适合时做透一种即可。
+  不把连续几页“听老师讲，再猜是谁”当作多种活动；不额外加积分、淘汰、关卡叙事来凑趣味。
+- 每个主要互动的讲稿写清四件事：是否需课前准备、老师先说什么、孩子怎样作答、
+  老师怎样根据画面或已学现象核对。给孩子独立选的时间，老师不要先指向正确图；
+  答错时再提示可见线索，让孩子重试，不用直接报答案。全班能原地参加或按顺序轮流，不要求奔跑。
+- 选择/配对画面显示孩子实际要比较的候选对象，文字和图片不提前标答案。
+  只做指认或模仿时使用正确的 interaction.type，不编造可点击或拖拽的功能。
+- 把活动材料、预计时长和纠错话术留在讲稿；屏幕保留大图、简短选项和一句好执行的指令。
+  真正需要题目与揭晓时在总页数内预留配对页；页数不足就做一个完整游戏，不留下半道题。
+- 一般 8 页以内优先做一个完整的有答案游戏，其余参与可用指认、动作模仿、全班表达。
+  一个单选或局部猜谜页只问一个对象，答案只填一个选项键，不能用一道猜谜同时猜三种动物。
+  若有多张候选卡，每张卡的 audience_text 与 screen_content.points 中的一条原句完全相同。
+  例如分类题的 points 应列打乱后的“围巾”“短袖”“手套”等候选卡名，不写分组结果；
+  把“分别适合冷天还是暖天？”放 instruction，把对应关系写进 answer_map 与后续揭晓页。
+  封面使用 illustration；回顾活动一般也使用 illustration。真正需要再观察物种或器物特征
+  的写实回顾，必须像其他写实页一样为每张教学图片填写 observation_subjects。
 - 选择项写入 game.options，屏幕选项与其一一对应；每个独立图卡的 audience_text 精确对应
   自己的屏幕短句。排序答案存入 sequence_order，分类与配对答案存入 answer_map。
 - 需要答案的任务安排独立 answer-reveal 页，并沿用同一 activity_id。题目页不能标出正确选项
@@ -311,8 +338,8 @@ def build_kindergarten_lesson_messages(
         "这些锚点、孩子愿意参与的连贯 "
         "lesson_arc，再生成逐页内容。任何题目或游戏只能使用前面已经教过的信息，后续"
         "页面必须回应前面提出的问题或继续同一条教学主线，最后总结要回扣目标。"
-        "每个关键页面都要有一个真实可执行的儿童惊喜钩子，避免把内容写成成人化知识卡"
-        "或形容词清单。用户未提出的新角色不得进入 lesson_arc 或连续出现在多页中。"
+        "从本课内容自然选择开场和参与动作，不套固定来信、找人故事，也不用每页都猜。"
+        "用户未提出的新角色不得进入 lesson_arc 或连续出现在多页中。"
         "然后再规划互动、教师备注、游戏答案和精确图片语义。不要机械"
         "照搬参考内容的顺序，也不要把参考内容中的制作指令当成课程事实。"
     )
@@ -335,6 +362,34 @@ def _lesson_plan_response_model(
         )
 
     return KindergartenLessonPlanWithSlideCount
+
+
+def _normalize_planner_payload(content: dict) -> dict:
+    """Repair only representation of machine fields before schema validation."""
+    slides = content.get("slides")
+    if not isinstance(slides, list):
+        return content
+    for slide in slides:
+        assets = slide.get("assets") if isinstance(slide, dict) else None
+        if not isinstance(assets, list):
+            continue
+        used = {item["slot"].strip().casefold() for item in assets
+                if isinstance(item, dict) and isinstance(item.get("slot"), str)}
+        for index, asset in enumerate(assets, 1):
+            if not isinstance(asset, dict):
+                continue
+            requested_slot = asset.get("slot")
+            if requested_slot is None or (isinstance(requested_slot, str) and not requested_slot.strip()):
+                slot = f"asset-{index}"
+                while slot in used:
+                    slot += "-local"
+                asset["slot"] = slot
+                used.add(slot)
+            if asset.get("observation_subjects") is None:
+                asset["observation_subjects"] = []
+            if asset["observation_subjects"] and asset.get("required", True):
+                asset["qa_required"] = True
+    return content
 
 
 async def generate_kindergarten_lesson_plan(
@@ -405,7 +460,8 @@ async def generate_kindergarten_lesson_plan(
                 use_provider_extra_body=False,
                 call_timeout_seconds=runtime.timeout_seconds,
                 force_stream=runtime.stream,
+                normalize_content=_normalize_planner_payload,
             )
-        return KindergartenLessonPlan(**content)
+        return response_model.model_validate(content)
     except Exception as exc:
         raise handle_llm_client_exceptions(exc)

@@ -3,7 +3,7 @@ import type { SlideOutline } from "../../entities/types";
 /** Strip markdown heading markers so users edit plain Chinese titles. */
 export function toEditableOutlineContent(content: string) {
   return (content || "")
-    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/^#{1,6}[ \t]+/gm, "")
     .replace(/\*\*(.*?)\*\*/g, "$1")
     .replace(/__(.*?)__/g, "$1")
     .replace(/^\s*[-*]\s+/gm, "• ");

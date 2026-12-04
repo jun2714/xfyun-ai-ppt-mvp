@@ -208,6 +208,23 @@ def test_lesson_conversion_retains_full_interaction_answer_contract():
     assert contract.game_answer_map == {'b': 'a'}
 
 
+def test_science_course_with_six_authored_matching_cards_prefers_the_supporting_pack():
+    from models.kindergarten_lesson_plan import LessonAssetSpec, LessonGameSpec
+    plan = _visual_plan("认识沙漠动物", "science")
+    task = plan.slides[1]
+    pairs = {"双峰骆驼": "两个驼峰", "耳廓狐": "大耳朵", "沙漠陆龟": "硬壳"}
+    task.slide_type = "matching"
+    task.interaction.type = "match"
+    task.screen_content.points = [*pairs, *pairs.values()]
+    task.game = LessonGameSpec(type="matching", activity_id="compare-features", answer_map=pairs)
+    task.assets = [
+        LessonAssetSpec(slot=f"card-{index}", semantic_label=point, description=f"独立呈现{point}", audience_text=point)
+        for index, point in enumerate(task.screen_content.points)
+    ]
+    assert resolve_kindergarten_template(plan, "auto").template == "classroom-game"
+    assert resolve_kindergarten_template(plan, "classroom-nature").template == "classroom-nature"
+
+
 def test_story_and_action_keywords_select_distinct_packs():
     story = _visual_plan('小熊分享的故事', 'language')
     assert resolve_kindergarten_template(story, 'auto').template == 'classroom-story'

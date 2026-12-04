@@ -117,7 +117,9 @@ def _cards(prefix, spec, role, count, teacher, *, roomy=False):
     paper = components[0]["elements"]
     # Native numbering is intentionally absent: item order must not reveal a
     # sequence answer or imply a correct choice on a question page.
-    grid = role in {"choice", "recap"} and count > 2 and not roomy
+    # Three choices sit on one row so young children can compare equally sized
+    # candidates at a glance. Four would make each projected image too narrow.
+    grid = (role == "choice" and count == 4 or role == "recap" and count > 2) and not roomy
     cols = 2 if grid else count
     rows = (count + cols - 1) // cols
     width = (1184 - 24 * (cols - 1)) / cols
@@ -142,6 +144,28 @@ def _cards(prefix, spec, role, count, teacher, *, roomy=False):
     return dict(id=f"{prefix}_cards_{variant}_{count}",
                 description=f"{spec['name']}：{ROLE_LABELS[role]}，{count}个独立图文单元{'，宽松正文' if roomy else ''}。",
                 components=components, metadata=_metadata(role, count, count))
+
+
+def _matching_six(prefix, spec):
+    components = _base(spec, "matching", False)
+    paper = components[0]["elements"]
+    for column, heading in enumerate(("要配对的对象", "候选项")):
+        label = _text(f"matching-heading-{column}", 48 + column * 608, 156, 570, 34, spec, 30, bold=True)
+        label["runs"] = [{"text": heading}]
+        label["decorative"] = True
+        paper.append(label)
+    for index in range(6):
+        column, row = divmod(index, 3)
+        x, y = 48 + column * 608, 190 + row * 145
+        paper.append(_rect(f"matching-panel-{index}", x - 5, y, 581, 132,
+                           spec["secondary"] if column == 0 else spec["soft"]))
+        components.append(_component(f"card_{index}", "只绑定一个待配对象或候选项的独立图文卡", [
+            _picture("visual", x + 7, y + 8, 205, 116),
+            _text("text", x + 225, y + 19, 330, 94, spec, 32, bold=True),
+        ]))
+    return dict(id=f"{prefix}_cards_matching_6",
+                description="三张待配卡和三张候选卡，各有独立图片。教师带领指认与核对。",
+                components=components, metadata=_metadata("matching", 6, 6))
 
 
 def build_activity_template(template_id):
@@ -171,6 +195,8 @@ def build_activity_template(template_id):
         for role in ROLE_LABELS:
             layouts.append(_cards(prefix, spec, role, count, teacher))
         layouts.append(_cards(prefix, spec, "compare", count, teacher, roomy=True))
+    if not teacher:
+        layouts.append(_matching_six(prefix, spec))
     for layout in layouts:
         for component in layout["components"]:
             for element in component["elements"]:

@@ -365,6 +365,10 @@ def _ensure_cover_contract(
         for slide in plan.slides if slide.slide_type != "cover-scene"
         for asset in slide.assets if asset.required
     ]
+    if not training:
+        # These are references to choose from, not a requirement to draw every
+        # character, clue and game prop from the deck on the same cover.
+        cover_context = list(dict.fromkeys(cover_context))[:3]
     cover_context.extend(f"本课目标：{goal}" for goal in plan.lesson_goals)
     for part in dict.fromkeys(cover_context):
         if len(cover_description) + len(part) + 1 <= 800:
@@ -379,6 +383,7 @@ def _ensure_cover_contract(
         update={
             "slide_no": 1,
             "slide_type": "cover-scene",
+            "visual_representation": "illustration",
             "teaching_goal": (
                 "说明培训主题、目的与使用类型"
                 if content_mode == "training"

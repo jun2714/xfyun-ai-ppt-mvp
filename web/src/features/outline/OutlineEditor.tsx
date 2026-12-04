@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, localizeError } from "../../api/client";
 import type { Presentation, PresentationOutline, TemplateItem } from "../../entities/types";
-import { ArrowLeftIcon, PlusIcon, SparklesIcon } from "../../components/Icons";
+import { ArrowLeftIcon, CopyIcon, PlusIcon, TrashIcon } from "../../components/Icons";
 import {
   outlineTitle,
   toEditableOutlineContent,
   toStoredOutlineContent,
 } from "./outlineFormat";
 import "./outlineProgress.css";
+import "./outlineWorkspace.css";
 import { teacherReviewMessages } from "./outlineFeedback";
 import { ContentReviewPanel } from "./ContentReviewPanel";
 import { outlineSignature } from "./contentReview";
@@ -17,6 +18,23 @@ const AI_VISUAL_TEMPLATE_ID = "ai-visual";
 const CLASSROOM_TEMPLATE_ID = "kindergarten-classroom";
 const EDITOR_BASE =
   import.meta.env.VITE_EDITOR_BASE_URL ?? "http://127.0.0.1:5001";
+
+const ACTIVITY_LABELS: Record<string, string> = {
+  observe: "观察", imitate: "动作模仿", move: "动作游戏", choose: "选择",
+  guess: "猜测", match: "配对", classify: "分类", sequence: "排序",
+  discuss: "交流", recall: "回顾",
+};
+
+function WorkIcon({ kind }: { kind: "book" | "check" | "play" | "image" }) {
+  const paths = {
+    book: "M5 4h12a2 2 0 0 1 2 2v14H6a3 3 0 0 1-3-3V6a2 2 0 0 1 2-2Zm-2 13a3 3 0 0 1 3-3h13M8 8h7",
+    check: "m5 12 4 4L19 6",
+    play: "m8 5 12 7-12 7Z",
+    image: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 8h.01",
+  };
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[kind]} /></svg>;
+}
 
 const DISPLAY_NAMES: Record<string, string> = {
   general: "自动匹配",
@@ -130,6 +148,8 @@ export function OutlineEditor({
   const [saveNotice, setSaveNotice] = useState("");
   const [aiEditing, setAiEditing] = useState<"polish" | "regenerate" | null>(null);
   const [templatePreviewOpen, setTemplatePreviewOpen] = useState(false);
+  const previewRef = useRef<HTMLDialogElement>(null);
+  const editorRef = useRef<HTMLTextAreaElement>(null);
   const [error, setError] = useState("");
   const [templateNotice, setTemplateNotice] = useState("");
 
@@ -191,6 +211,15 @@ export function OutlineEditor({
   const current = slides[selectedSafe] ?? { content: "" };
   const editingBlocked = streaming || saving || draftSaving || reviewBusy || Boolean(aiEditing);
   const editableContent = toEditableOutlineContent(current.content);
+  const [pageTitle, ...bodyLines] = editableContent.split("\n");
+  const pageBody = bodyLines.join("\n");
+  const activity = current.content_contract?.interaction_type;
+  const activityLabel = typeof activity === "string" ? ACTIVITY_LABELS[activity] : undefined;
+  const images = Array.isArray(current.content_contract?.asset_contracts)
+    ? current.content_contract.asset_contracts.filter((asset): asset is Record<string, unknown> =>
+        Boolean(asset) && typeof asset === "object" && !Array.isArray(asset))
+    : [];
+  const warnings = teacherReviewMessages(presentation.generation_metadata?.quality_warning);
   const teacherNote = typeof current.content_contract?.teacher_note === "string"
     ? current.content_contract.teacher_note : "";
   const interactionInstruction = typeof current.content_contract?.interaction_instruction === "string"
@@ -236,7 +265,7 @@ export function OutlineEditor({
     setOutline((value) => ({
       slides: value.slides.map((slide, index) =>
         index === selectedSafe
-          ? { ...slide, content: toStoredOutlineContent(content) }
+          ? { ...slide, content }
           : slide,
       ),
     }));
@@ -258,13 +287,21 @@ export function OutlineEditor({
     })),
   });
 
+  const requirePageTitles = () => {
+    const emptyIndex = slides.findIndex((slide) => !toEditableOutlineContent(slide.content).split("\n")[0]?.trim());
+    if (emptyIndex === -1) return true;
+    setSelected(emptyIndex);
+    setError(`请先填写第 ${emptyIndex + 1} 页的标题。`);
+    return false;
+  };
+
   const acceptSavedOutline = (saved: PresentationOutline) => {
     setOutline(saved);
     setSavedSignature(outlineSignature(saved));
   };
 
   const saveDraft = async () => {
-    if (editingBlocked || !dirty) return;
+    if (editingBlocked || !dirty || !requirePageTitles()) return;
     setDraftSaving(true);
     setError("");
     setSaveNotice("");
@@ -286,7 +323,7 @@ export function OutlineEditor({
     if (index < 0 || index >= outline.slides.length) return;
     setSelected(index);
     window.requestAnimationFrame(() => {
-      const editor = document.querySelector<HTMLTextAreaElement>(".outline-editor-flat textarea");
+      const editor = editorRef.current;
       editor?.scrollIntoView({ behavior: "smooth", block: "center" });
       editor?.focus({ preventScroll: true });
     });
@@ -299,10 +336,12 @@ export function OutlineEditor({
     const isCover =
       current.content_contract?.classroom_role === "cover-scene";
     const action = isCover
-      ? "润色本页封面：保留主题、目的和使用类型三层结构，不增加正文、案例或互动，不改变核心主题。"
+      ? "润色本页封面：保留主题、目的和使用类型三层结构，不增加正文、案例或互动，不改变核心主题。除非原要求指定，不要套用来信、神秘信封、任务卡或寻找主角。"
       : mode === "polish"
         ? "润色并压缩本页：保持原意和事实，标题更明确，正文分层清楚，删除重复表达；可见中文控制在120字以内，并确保适合当前PPT版式。"
-        : "重新生成本页：依据整份演示主题、相邻页面和本页教学目标重写，不偏离用户原始问题；保留本页原有核心对象、事实和图片语义；给出具体事实、解决动作或验证指标，可见中文控制在140字以内。";
+        : isTraining
+          ? "重写当前教研页：保留主题、核心事实和配图对象，写出具体证据、改进动作或检验方法。"
+          : "重写当前幼儿课堂页：沿用课程主题、前后页、真实对象、配图对象和既有答案。用儿童能理解的短句；互动只要求孩子做出能看到或听到的一个动作，不假设有音频、拖拽或自动判分，也不提前写出答案。";
     try {
       await api("/chat/message", {
         method: "POST",
@@ -383,10 +422,28 @@ export function OutlineEditor({
   };
 
   const addSlide = () => {
-    if (editingBlocked || showTemplateStage) return;
+    if (editingBlocked || showTemplateStage || slides.length >= 40) return;
     setOutline((value) => ({
-      slides: [...value.slides, { content: "## 新页面\n\n在这里填写面向观众的内容。" }],
+      slides: [...value.slides, { content: "## 新页面" }],
     }));
+    setSelected(slides.length);
+  };
+
+  const moveSlide = (delta: number) => {
+    const next = selectedSafe + delta;
+    if (editingBlocked || next < 0 || next >= slides.length) return;
+    // Keep an actual course cover first; custom decks without a cover can reorder freely.
+    if (slides[0]?.content_contract?.classroom_role === "cover-scene" && Math.min(next, selectedSafe) === 0) return;
+    const reordered = [...slides];
+    [reordered[next], reordered[selectedSafe]] = [reordered[selectedSafe]!, reordered[next]!];
+    setOutline({ slides: reordered });
+    setSelected(next);
+  };
+
+  const copySlide = () => {
+    if (editingBlocked || current.content_contract?.activity_id || current.content_contract?.classroom_role === "cover-scene") return;
+    setOutline({ slides: [...slides.slice(0, selectedSafe + 1), { ...current }, ...slides.slice(selectedSafe + 1)] });
+    setSelected(selectedSafe + 1);
   };
 
   const removeSlide = () => {
@@ -398,7 +455,7 @@ export function OutlineEditor({
   };
 
   const prepareWithLayout = async (layoutId: string) => {
-    if (editingBlocked) return;
+    if (editingBlocked || !requirePageTitles()) return;
     if (!layoutId || [DEFAULT_TEMPLATE_ID, "auto"].includes(layoutId)) {
       setError("自动模板匹配尚未完成，请重新选择一个可用模板。");
       return;
@@ -488,15 +545,23 @@ export function OutlineEditor({
     );
   };
 
-  return <main className="outline-layout">
+  const coverFirst = slides[0]?.content_contract?.classroom_role === "cover-scene";
+  const hasLinkedActivity = Boolean(current.content_contract?.activity_id);
+  const isCoverPage = current.content_contract?.classroom_role === "cover-scene";
+  const notesAvailable = slides.filter((slide) => typeof slide.content_contract?.teacher_note === "string"
+    && Boolean(slide.content_contract.teacher_note.trim())).length;
+
+  return <main className="outline-layout teaching-outline">
     <aside className="outline-sidebar">
-      <header><a href="/"><ArrowLeftIcon />返回首页</a><b>大纲</b></header>
-      <div className="outline-list">
+      <header><a href="/"><ArrowLeftIcon />返回首页</a><b>大纲 <span>{slides.length} 页</span></b></header>
+      <nav className="outline-list" aria-label="大纲页码">
         {slides.map((slide, index) => {
           const writing = streaming && activeSlideIndex === index;
           return <button
             className={`${index === selectedSafe ? "active" : ""} ${writing ? "writing" : ""}`}
-            key={`${index}-${outlineTitle(slide.content)}`}
+            key={index}
+            aria-current={index === selectedSafe ? "page" : undefined}
+            title={outlineTitle(slide.content)}
             onClick={() => setSelected(index)}
           >
             <span>{String(index + 1).padStart(2, "0")}</span>
@@ -506,9 +571,9 @@ export function OutlineEditor({
         {streaming && slides.length === 0 && (
           <div className="outline-stream-hint">正在构思页面结构…</div>
         )}
-      </div>
+      </nav>
       {!streaming && !showTemplateStage && (
-        <button className="add-page" onClick={addSlide} disabled={editingBlocked}><PlusIcon />添加一页</button>
+        <button className="add-page" onClick={addSlide} disabled={editingBlocked || slides.length >= 40}><PlusIcon />添加一页</button>
       )}
     </aside>
     <section className="outline-canvas">
@@ -568,9 +633,15 @@ export function OutlineEditor({
         </>
       ) : (
         <>
-          <header>
+          <ol className="outline-steps" aria-label="课件制作进度">
+            <li className="is-done"><span><WorkIcon kind="check" /></span>填写需求</li>
+            <li aria-current="step"><span>2</span>编辑大纲</li>
+            <li><span>3</span>生成课件</li>
+          </ol>
+          <header className="outline-workspace-header">
             <div>
-              <h1>{streaming ? "正在生成大纲" : title || "演示文稿大纲"}</h1>
+              <h1><span className="outline-book-icon"><WorkIcon kind="book" /></span>{streaming ? "正在生成大纲" : "教学大纲"}</h1>
+              {!streaming && <p className="outline-course-name">{title}</p>}
               {streaming && (
                 <p className="outline-stream-status">
                   {status || "AI 正在逐页生成大纲"}
@@ -581,11 +652,6 @@ export function OutlineEditor({
               )}
             </div>
             <div className="outline-actions">
-              {!streaming && <div className="outline-draft-tools">
-                <span role="status">{draftSaving ? "正在保存…" : dirty ? "有未保存的修改" : saveNotice || "当前内容已保存"}</span>
-                <button type="button" className="outline-secondary-action" disabled={editingBlocked || !dirty}
-                  onClick={() => void saveDraft()}>保存草稿</button>
-              </div>}
               {resolvedCreateMode === "topic" ? (
                 <>
                   <label>
@@ -624,33 +690,20 @@ export function OutlineEditor({
                   >
                     预览模板
                   </button>
-                  <button
-                    className="primary"
-                    disabled={editingBlocked || !hasResolvedTemplate}
-                    onClick={() => void confirmTopic()}
-                  >
-                    <SparklesIcon />
-                    {streaming ? "生成中…" : saving ? "正在准备…" : "确认生成"}
-                  </button>
                 </>
-              ) : (
-                <button
-                  className="primary"
-                  disabled={editingBlocked || slides.length === 0}
-                  onClick={goSelectTemplate}
-                >
-                  <SparklesIcon />
-                  {streaming ? "生成中…" : "下一步：选择模板"}
-                </button>
-              )}
+              ) : null}
+              {!streaming && <button type="button" className="template-preview-link"
+                onClick={() => previewRef.current?.showModal()}>预览大纲</button>}
             </div>
           </header>
 
+          <div className="outline-workspace-grid">
+          <div className="outline-writing-column">
           {streaming ? (
             <div className="outline-work-panel" role="status" aria-live="polite">
               <span className="outline-work-spinner" aria-hidden="true" />
               <div className="outline-work-copy">
-                <strong>AI 正在构思课堂大纲</strong>
+                <strong>正在整理课堂内容</strong>
                 <p>{status || "正在组织教学目标与页面结构…"}</p>
                 <div className="outline-work-feed">
                   <span>已读取主题、年龄段和课堂要求</span>
@@ -665,7 +718,7 @@ export function OutlineEditor({
                       {activeTitle && activeTitle !== "未命名页面" ? `：${activeTitle}` : ""}
                     </span>
                   )}
-                  <span>完成后会检查页面衔接，再交由你确认</span>
+                  <span>完成后可逐页核对和编辑</span>
                 </div>
               </div>
               <span className="outline-work-meta">
@@ -675,107 +728,50 @@ export function OutlineEditor({
               </span>
             </div>
           ) : slides.length > 0 ? (
-            <div className="outline-complete-banner" role="status">
-              <span className="outline-complete-icon" aria-hidden="true">✓</span>
+            <div className="outline-complete-banner">
+              <span className="outline-complete-icon"><WorkIcon kind="check" /></span>
               <div className="outline-complete-copy">
-                <strong>{!initialPersisted && dirty ? "已保留部分大纲，请核对并保存"
-                  : presentation.generation_metadata?.quality_warning ? "大纲已保存，请核对活动内容" : "大纲已生成完成"}</strong>
-                <p>可以继续修改内容，也可以选择视觉方案或模板后开始生成 PPT。</p>
-                {presentation.generation_metadata?.quality_warning && (
-                  <div className="outline-template-notice outline-review-notice">
-                    <p>以下内容需要您核对，确认题目与答案一致后再生成课件：</p>
-                    <ul>
-                      {teacherReviewMessages(presentation.generation_metadata.quality_warning).map((message) => (
-                        <li key={message}>{message}</li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-                {template === preferred && presentation.generation_metadata?.template_selection_reason
-                  && !/^[a-z][a-z-]*[:;]/i.test(presentation.generation_metadata.template_selection_reason)
-                  && presentation.generation_metadata.template_selection_reason !== "manual-selection" && (
-                  <p className="outline-template-recommendation">
-                    推荐“{DISPLAY_NAMES[template] || templates.find((item) => item.id === template)?.name || template}”：
-                    {presentation.generation_metadata.template_selection_reason}
-                  </p>
-                )}
-                {templateNotice && (
-                  <p className="outline-template-notice">{templateNotice}</p>
-                )}
+                <strong>{!initialPersisted && dirty ? "已保留部分大纲" : "大纲可编辑"}</strong>
+                <p>共 {slides.length} 页。先核对屏幕内容和讲稿，再生成课件。</p>
               </div>
-              <div className="outline-complete-actions">
-                <button
-                  type="button"
-                  className="outline-secondary-action"
-                  onClick={() => setTemplatePreviewOpen(true)}
-                >
-                  查看模板
-                </button>
-                {resolvedCreateMode === "topic" ? (
-                  <button
-                    className="primary"
-                    disabled={editingBlocked || !hasResolvedTemplate}
-                    onClick={() => void confirmTopic()}
-                  >
-                    <SparklesIcon />
-                    {saving ? "正在准备…" : "确认并生成"}
-                  </button>
-                ) : (
-                  <button className="primary" disabled={editingBlocked} onClick={goSelectTemplate}>
-                    <SparklesIcon />选择模板并生成
-                  </button>
-                )}
+              <div className="outline-draft-tools">
+                <span role="status">{draftSaving ? "正在保存…" : dirty ? "有未保存的修改" : saveNotice || "当前内容已保存"}</span>
+                <button type="button" className="outline-secondary-action" disabled={editingBlocked || !dirty}
+                  onClick={() => void saveDraft()}>保存草稿</button>
               </div>
             </div>
           ) : null}
 
-          {!streaming && slides.length > 0 && <ContentReviewPanel
-            presentationId={presentation.id}
-            draftSignature={draftSignature}
-            savedSignature={savedSignature}
-            dirty={dirty}
-            disabled={saving || draftSaving || Boolean(aiEditing)}
-            onBusyChange={setReviewBusy}
-            onSelectSlide={showReviewSlide}
-            onApplied={(saved) => {
-              acceptSavedOutline(saved);
-              setSaveNotice("修订稿已采用并保存");
-            }}
-          />}
-
           <div className={`outline-editor-flat ${streaming && activeSlideIndex === selectedSafe ? "is-streaming" : ""}`}>
             <div className="page-meta">
-              <b>第 {selectedSafe + 1} 页</b>
+              <b><WorkIcon kind="book" />第 {selectedSafe + 1} 页</b>
               <span>{editableContent.length} 字</span>
+              {activityLabel && <span className="outline-activity-label">{activityLabel}</span>}
               {streaming
                 ? <span className="stream-badge">{activeSlideIndex === selectedSafe ? "正在写入" : "已生成"}</span>
-                : <>
-                    <button
-                      type="button"
-                      className="outline-ai-action"
-                      disabled={editingBlocked}
-                      onClick={() => void rewriteCurrentWithAi("polish")}
-                    >
-                      {aiEditing === "polish" ? "润色中…" : "AI 润色本页"}
-                    </button>
-                    <button
-                      type="button"
-                      className="outline-ai-action"
-                      disabled={editingBlocked}
-                      onClick={() => void rewriteCurrentWithAi("regenerate")}
-                    >
-                      {aiEditing === "regenerate" ? "生成中…" : "重新生成本页"}
-                    </button>
-                    <button onClick={removeSlide} disabled={outline.slides.length <= 1 || editingBlocked}>删除此页</button>
-                  </>}
+                : <div className="outline-page-tools">
+                    <button type="button" onClick={() => moveSlide(-1)} disabled={editingBlocked || hasLinkedActivity || selectedSafe <= (coverFirst ? 1 : 0)}>↑ 上移</button>
+                    <button type="button" onClick={() => moveSlide(1)} disabled={editingBlocked || hasLinkedActivity || isCoverPage || selectedSafe >= slides.length - 1}>↓ 下移</button>
+                    <button type="button" onClick={copySlide} disabled={editingBlocked || hasLinkedActivity || isCoverPage || slides.length >= 40}><CopyIcon />复制</button>
+                    <button type="button" className="outline-delete-page" onClick={removeSlide} disabled={slides.length <= 1 || editingBlocked || isCoverPage || hasLinkedActivity}><TrashIcon />删除此页</button>
+                  </div>}
             </div>
-            <textarea
-              aria-label={isTraining ? "教师课件正文" : "儿童屏幕内容"}
-              value={editableContent}
-              readOnly={editingBlocked}
-              onChange={(event) => updateCurrent(event.target.value)}
-              placeholder={streaming ? "内容正在流入…" : "在这里编辑本页大纲"}
-            />
+            <div className="outline-page-fields">
+              <label><span>标题</span><input aria-label="本页标题" value={pageTitle ?? ""} readOnly={editingBlocked}
+                onChange={(event) => updateCurrent(`## ${event.target.value}\n${pageBody}`)} /></label>
+              <label><span>屏幕内容</span><textarea ref={editorRef}
+                aria-label={isTraining ? "教师课件正文" : "儿童屏幕内容"}
+                value={pageBody} readOnly={editingBlocked} rows={Math.min(11, Math.max(4, bodyLines.length + 1))}
+                onChange={(event) => updateCurrent(`## ${pageTitle ?? ""}\n${event.target.value}`)}
+                placeholder={streaming ? "内容正在流入…" : "写下这一页要让孩子看到的内容"}
+              /></label>
+            </div>
+            {!streaming && <div className="outline-page-rewrite">
+              <button type="button" className="outline-secondary-action" disabled={editingBlocked}
+                onClick={() => void rewriteCurrentWithAi("polish")}>{aiEditing === "polish" ? "正在精简…" : "精简本页"}</button>
+              <button type="button" className="outline-secondary-action" disabled={editingBlocked}
+                onClick={() => void rewriteCurrentWithAi("regenerate")}>{aiEditing === "regenerate" ? "正在重写…" : "重写本页"}</button>
+            </div>}
           </div>
           {!streaming && current.content_contract && (
             <details className="outline-teacher-notes">
@@ -790,6 +786,13 @@ export function OutlineEditor({
               </label>
             </details>
           )}
+          {!streaming && images.length > 0 && <details className="outline-teacher-notes outline-assets">
+            <summary><WorkIcon kind="image" />本页配图要求 <small>{images.length} 项</small></summary>
+            <ol>{images.map((asset, index) => <li key={index}>
+              <b>{String(asset.semantic_label ?? "配图")}</b>
+              {typeof asset.description === "string" && <p>{asset.description}</p>}
+            </li>)}</ol>
+          </details>}
           {error && (
             <div className="error-line">
               {error}
@@ -804,9 +807,56 @@ export function OutlineEditor({
               ) : null}
             </div>
           )}
+          </div>
+          {!streaming && slides.length > 0 && <aside className="outline-prep-column" aria-label="备课核对">
+            <section className="outline-prep-summary">
+              <h2><WorkIcon kind="check" />备课核对</h2>
+              <ul>
+                <li><span>页面</span><b>{slides.length} 页</b></li>
+                <li><span>已写教师讲稿</span><b>{notesAvailable} / {slides.length} 页</b></li>
+                <li><span>初稿检查</span><b>{warnings.length ? `${warnings.length} 项记录` : "无初稿提示"}</b></li>
+              </ul>
+              {warnings.length > 0 && <details className="outline-warning-details">
+                <summary>查看初稿核对事项</summary>
+                <ul>{warnings.map((message) => {
+                  const page = message.match(/^第 (\d+) 页/);
+                  return <li key={message}>{page ? <button type="button" onClick={() => showReviewSlide(Number(page[1]))}>{message}</button> : message}</li>;
+                })}</ul>
+              </details>}
+              {templateNotice && <p className="outline-template-notice">{templateNotice}</p>}
+              <button type="button" className="outline-generate"
+                aria-label={resolvedCreateMode === "topic" ? "确认生成" : undefined}
+                disabled={editingBlocked || (resolvedCreateMode === "topic" && !hasResolvedTemplate)}
+                onClick={resolvedCreateMode === "topic" ? () => void confirmTopic() : goSelectTemplate}>
+                <WorkIcon kind="play" />{saving ? "正在准备…" : resolvedCreateMode === "topic" ? "生成课件" : "下一步：选择模板"}
+              </button>
+            </section>
+            <ContentReviewPanel
+              presentationId={presentation.id}
+              draftSignature={draftSignature}
+              savedSignature={savedSignature}
+              dirty={dirty}
+              disabled={saving || draftSaving || Boolean(aiEditing)}
+              onBusyChange={setReviewBusy}
+              onSelectSlide={showReviewSlide}
+              onApplied={(saved) => {
+                acceptSavedOutline(saved);
+                setSaveNotice("修订稿已采用并保存");
+              }}
+            />
+          </aside>}
+          </div>
         </>
       )}
     </section>
+    <dialog ref={previewRef} className="outline-reading-dialog" aria-label="大纲预览">
+      <header><h2>大纲预览</h2><button type="button" className="outline-secondary-action"
+        onClick={() => previewRef.current?.close()}>返回编辑</button></header>
+      <ol>{slides.map((slide, index) => <li key={index}>
+        <h3>{outlineTitle(slide.content)}</h3>
+        <p>{toEditableOutlineContent(slide.content).split("\n").slice(1).join("\n").trim()}</p>
+      </li>)}</ol>
+    </dialog>
     {templatePreviewOpen && (
       <div className="outline-template-modal" role="dialog" aria-modal="true" aria-label="模板预览">
         <div className="outline-template-modal-bar">
