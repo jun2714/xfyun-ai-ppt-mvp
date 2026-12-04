@@ -3,6 +3,7 @@ import { api, consumeStream, localizeError, localizeStatus } from "../../api/cli
 import type { Presentation, PresentationOutline, TemplateItem, TemplateList } from "../../entities/types";
 import { clearReturnTo, peekReturnTo, rememberReturnTo } from "../../navigation/returnTo";
 import { OutlineEditor } from "../outline/OutlineEditor";
+import { OutlineIcon } from "../outline/OutlineIcon";
 import {
   parsePartialKindergartenSlides,
   parsePartialOutlineSlides,
@@ -23,12 +24,13 @@ function rememberOutlineReturn() {
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const returnTo = peekReturnTo();
+  const onOutline = isOutlinePath();
   const onTemplateRoute =
     location.pathname === "/templates" || location.pathname === "/templates/new";
   const brandHref = onTemplateRoute && returnTo ? returnTo : EDITOR_HOME;
 
   return (
-    <div className="app-shell">
+    <div className={onOutline ? "app-shell outline-app-shell" : "app-shell"}>
       <header className="topbar">
         <a
           className="brand"
@@ -42,10 +44,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
         </a>
         <nav className="topnav">
           <a href="/templates" onClick={rememberOutlineReturn}>
-            模板库
+            {onOutline && <OutlineIcon kind="layers" />}模板库
           </a>
           <a href="/templates/new" onClick={rememberOutlineReturn}>
-            制作模板
+            {onOutline && <OutlineIcon kind="page" />}制作模板
           </a>
         </nav>
       </header>

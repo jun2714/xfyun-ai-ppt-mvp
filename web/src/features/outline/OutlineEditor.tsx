@@ -12,6 +12,7 @@ import "./outlineWorkspace.css";
 import { teacherReviewMessages } from "./outlineFeedback";
 import { ContentReviewPanel } from "./ContentReviewPanel";
 import { outlineSignature } from "./contentReview";
+import { OutlineIcon as WorkIcon } from "./OutlineIcon";
 
 const DEFAULT_TEMPLATE_ID = "general";
 const AI_VISUAL_TEMPLATE_ID = "ai-visual";
@@ -24,17 +25,6 @@ const ACTIVITY_LABELS: Record<string, string> = {
   guess: "猜测", match: "配对", classify: "分类", sequence: "排序",
   discuss: "交流", recall: "回顾",
 };
-
-function WorkIcon({ kind }: { kind: "book" | "check" | "play" | "image" }) {
-  const paths = {
-    book: "M5 4h12a2 2 0 0 1 2 2v14H6a3 3 0 0 1-3-3V6a2 2 0 0 1 2-2Zm-2 13a3 3 0 0 1 3-3h13M8 8h7",
-    check: "m5 12 4 4L19 6",
-    play: "m8 5 12 7-12 7Z",
-    image: "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15 8h.01",
-  };
-  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
-    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[kind]} /></svg>;
-}
 
 const DISPLAY_NAMES: Record<string, string> = {
   general: "自动匹配",
@@ -550,10 +540,14 @@ export function OutlineEditor({
   const isCoverPage = current.content_contract?.classroom_role === "cover-scene";
   const notesAvailable = slides.filter((slide) => typeof slide.content_contract?.teacher_note === "string"
     && Boolean(slide.content_contract.teacher_note.trim())).length;
+  const titledPages = slides.filter((slide) => toEditableOutlineContent(slide.content).split("\n")[0]?.trim()).length;
+  const pagesWithBody = slides.filter((slide) =>
+    toEditableOutlineContent(slide.content).split("\n").slice(1).some((line) => line.trim())
+  ).length;
 
   return <main className="outline-layout teaching-outline">
     <aside className="outline-sidebar">
-      <header><a href="/"><ArrowLeftIcon />返回首页</a><b>大纲 <span>{slides.length} 页</span></b></header>
+      <header><a href="/"><ArrowLeftIcon />返回首页</a><b>大纲（{slides.length} 页）</b></header>
       <nav className="outline-list" aria-label="大纲页码">
         {slides.map((slide, index) => {
           const writing = streaming && activeSlideIndex === index;
@@ -639,7 +633,7 @@ export function OutlineEditor({
             <li><span>3</span>生成课件</li>
           </ol>
           <header className="outline-workspace-header">
-            <div>
+            <div className="outline-workspace-title">
               <h1><span className="outline-book-icon"><WorkIcon kind="book" /></span>{streaming ? "正在生成大纲" : "教学大纲"}</h1>
               {!streaming && <p className="outline-course-name">{title}</p>}
               {streaming && (
@@ -655,7 +649,7 @@ export function OutlineEditor({
               {resolvedCreateMode === "topic" ? (
                 <>
                   <label>
-                    视觉方案
+                    视觉风格
                     <select
                       value={template}
                       disabled={streaming || saving || template === AI_VISUAL_TEMPLATE_ID}
@@ -676,7 +670,7 @@ export function OutlineEditor({
                           )}
                           {selectableTemplates.map((item) => (
                             <option value={item.id} key={item.id}>
-                              {templateName(item)} · {item.layout_count} 种布局
+                              {templateName(item)}
                             </option>
                           ))}
                         </>
@@ -692,8 +686,8 @@ export function OutlineEditor({
                   </button>
                 </>
               ) : null}
-              {!streaming && <button type="button" className="template-preview-link"
-                onClick={() => previewRef.current?.showModal()}>预览大纲</button>}
+              {!streaming && <button type="button" className="template-preview-link outline-preview-action"
+                onClick={() => previewRef.current?.showModal()}><WorkIcon kind="view" />预览大纲</button>}
             </div>
           </header>
 
@@ -729,13 +723,17 @@ export function OutlineEditor({
             </div>
           ) : slides.length > 0 ? (
             <div className="outline-complete-banner">
-              <span className="outline-complete-icon"><WorkIcon kind="check" /></span>
               <div className="outline-complete-copy">
-                <strong>{!initialPersisted && dirty ? "已保留部分大纲" : "大纲可编辑"}</strong>
-                <p>共 {slides.length} 页。先核对屏幕内容和讲稿，再生成课件。</p>
+                <span className="outline-complete-icon"><WorkIcon kind="check" /></span>
+                <strong>{!initialPersisted && dirty ? "已保留部分大纲" : "已生成大纲"}</strong>
+                <p>核对投屏内容和讲稿后，即可生成课件</p>
               </div>
               <div className="outline-draft-tools">
-                <span role="status">{draftSaving ? "正在保存…" : dirty ? "有未保存的修改" : saveNotice || "当前内容已保存"}</span>
+                <div className="outline-draft-facts">
+                  <span><WorkIcon kind="page" />共 {slides.length} 页</span>
+                  <span><WorkIcon kind="edit" />可逐页编辑</span>
+                </div>
+                <span className="outline-save-state" role="status">{draftSaving ? "正在保存…" : dirty ? "有未保存的修改" : saveNotice || "当前内容已保存"}</span>
                 <button type="button" className="outline-secondary-action" disabled={editingBlocked || !dirty}
                   onClick={() => void saveDraft()}>保存草稿</button>
               </div>
@@ -744,7 +742,7 @@ export function OutlineEditor({
 
           <div className={`outline-editor-flat ${streaming && activeSlideIndex === selectedSafe ? "is-streaming" : ""}`}>
             <div className="page-meta">
-              <b><WorkIcon kind="book" />第 {selectedSafe + 1} 页</b>
+              <b><span className="outline-page-icon"><WorkIcon kind="page" /></span>第 {selectedSafe + 1} 页</b>
               <span>{editableContent.length} 字</span>
               {activityLabel && <span className="outline-activity-label">{activityLabel}</span>}
               {streaming
@@ -757,7 +755,7 @@ export function OutlineEditor({
                   </div>}
             </div>
             <div className="outline-page-fields">
-              <label><span>标题</span><input aria-label="本页标题" value={pageTitle ?? ""} readOnly={editingBlocked}
+              <label><span>标题 <i aria-hidden="true">*</i></span><input aria-label="本页标题" value={pageTitle ?? ""} readOnly={editingBlocked}
                 onChange={(event) => updateCurrent(`## ${event.target.value}\n${pageBody}`)} /></label>
               <label><span>屏幕内容</span><textarea ref={editorRef}
                 aria-label={isTraining ? "教师课件正文" : "儿童屏幕内容"}
@@ -775,7 +773,7 @@ export function OutlineEditor({
           </div>
           {!streaming && current.content_contract && (
             <details className="outline-teacher-notes">
-              <summary>{isTraining ? "讲解备注与研讨步骤（不投到课件正文）" : "教师讲稿与课堂操作（不会投到儿童屏幕）"}</summary>
+              <summary><WorkIcon kind="screen" /><span>{isTraining ? "讲解备注与研讨步骤（不投到课件正文）" : "教师讲稿与课堂操作（不会投到儿童屏幕）"}</span><WorkIcon kind="chevron" /></summary>
               <label>教师讲稿
                 <textarea aria-label="教师讲稿" value={teacherNote} maxLength={12000} readOnly={editingBlocked}
                   onChange={(event) => updateTeacherField("teacher_note", event.target.value)} />
@@ -787,7 +785,7 @@ export function OutlineEditor({
             </details>
           )}
           {!streaming && images.length > 0 && <details className="outline-teacher-notes outline-assets">
-            <summary><WorkIcon kind="image" />本页配图要求 <small>{images.length} 项</small></summary>
+            <summary><WorkIcon kind="image" /><span>本页配图要求 <small>{images.length} 项</small></span><WorkIcon kind="chevron" /></summary>
             <ol>{images.map((asset, index) => <li key={index}>
               <b>{String(asset.semantic_label ?? "配图")}</b>
               {typeof asset.description === "string" && <p>{asset.description}</p>}
@@ -810,11 +808,17 @@ export function OutlineEditor({
           </div>
           {!streaming && slides.length > 0 && <aside className="outline-prep-column" aria-label="备课核对">
             <section className="outline-prep-summary">
-              <h2><WorkIcon kind="check" />备课核对</h2>
+              <h2><WorkIcon kind="shield" />大纲核对</h2>
               <ul>
-                <li><span>页面</span><b>{slides.length} 页</b></li>
-                <li><span>已写教师讲稿</span><b>{notesAvailable} / {slides.length} 页</b></li>
-                <li><span>初稿检查</span><b>{warnings.length ? `${warnings.length} 项记录` : "无初稿提示"}</b></li>
+                <li><span className="prep-check-symbol"><WorkIcon kind="check" /></span><span>课件页数</span><b>{slides.length} 页</b></li>
+                <li><span className={`prep-check-symbol ${titledPages < slides.length ? "prep-check-pending" : ""}`}>{titledPages < slides.length ? "!" : <WorkIcon kind="check" />}</span>
+                  <span>已填写标题</span><b>{titledPages} / {slides.length} 页</b></li>
+                <li><span className={`prep-check-symbol ${pagesWithBody < slides.length ? "prep-check-pending" : ""}`}>{pagesWithBody < slides.length ? "!" : <WorkIcon kind="check" />}</span>
+                  <span>已填写投屏内容</span><b>{pagesWithBody} / {slides.length} 页</b></li>
+                <li><span className={`prep-check-symbol ${notesAvailable < slides.length ? "prep-check-pending" : ""}`}>{notesAvailable < slides.length ? "!" : <WorkIcon kind="check" />}</span>
+                  <span>已写教师讲稿</span><b>{notesAvailable} / {slides.length} 页</b></li>
+                <li><span className={`prep-check-symbol ${warnings.length ? "prep-check-pending" : ""}`}>{warnings.length ? "!" : <WorkIcon kind="check" />}</span>
+                  <span>初稿提示</span><b>{warnings.length ? `${warnings.length} 项记录` : "暂无"}</b></li>
               </ul>
               {warnings.length > 0 && <details className="outline-warning-details">
                 <summary>查看初稿核对事项</summary>
@@ -824,12 +828,6 @@ export function OutlineEditor({
                 })}</ul>
               </details>}
               {templateNotice && <p className="outline-template-notice">{templateNotice}</p>}
-              <button type="button" className="outline-generate"
-                aria-label={resolvedCreateMode === "topic" ? "确认生成" : undefined}
-                disabled={editingBlocked || (resolvedCreateMode === "topic" && !hasResolvedTemplate)}
-                onClick={resolvedCreateMode === "topic" ? () => void confirmTopic() : goSelectTemplate}>
-                <WorkIcon kind="play" />{saving ? "正在准备…" : resolvedCreateMode === "topic" ? "生成课件" : "下一步：选择模板"}
-              </button>
             </section>
             <ContentReviewPanel
               presentationId={presentation.id}
@@ -839,6 +837,12 @@ export function OutlineEditor({
               disabled={saving || draftSaving || Boolean(aiEditing)}
               onBusyChange={setReviewBusy}
               onSelectSlide={showReviewSlide}
+              primaryAction={<button type="button" className="outline-generate"
+                aria-label={resolvedCreateMode === "topic" ? "确认生成" : undefined}
+                disabled={editingBlocked || (resolvedCreateMode === "topic" && !hasResolvedTemplate)}
+                onClick={resolvedCreateMode === "topic" ? () => void confirmTopic() : goSelectTemplate}>
+                <WorkIcon kind="play" />{saving ? "正在准备…" : resolvedCreateMode === "topic" ? "生成课件" : "下一步：选择模板"}
+              </button>}
               onApplied={(saved) => {
                 acceptSavedOutline(saved);
                 setSaveNotice("修订稿已采用并保存");

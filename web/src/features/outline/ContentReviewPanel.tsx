@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { api, localizeError } from "../../api/client";
+import { SparklesIcon } from "../../components/Icons";
 import { ApiError } from "../../api/errorMessages";
 import type { PresentationOutline } from "../../entities/types";
 import {
@@ -47,7 +49,7 @@ function isSavedOutline(value: unknown): value is PresentationOutline {
 }
 
 export function ContentReviewPanel({ presentationId, draftSignature, savedSignature, dirty,
-  disabled, onBusyChange, onSelectSlide, onApplied }: {
+  disabled, onBusyChange, onSelectSlide, onApplied, primaryAction }: {
   presentationId: string;
   draftSignature: string;
   savedSignature: string;
@@ -56,6 +58,7 @@ export function ContentReviewPanel({ presentationId, draftSignature, savedSignat
   onBusyChange: (busy: boolean) => void;
   onSelectSlide: (number: number) => void;
   onApplied: (outlines: PresentationOutline) => void;
+  primaryAction?: ReactNode;
 }) {
   const base = `/kindergarten/presentation/${presentationId}`;
   const [source, setSource] = useState<ContentReviewSource | null>(null);
@@ -299,7 +302,7 @@ export function ContentReviewPanel({ presentationId, draftSignature, savedSignat
   return <section className="content-review-panel" aria-label="内容检查">
     <div className="content-review-heading">
       <div>
-        <h2>内容检查</h2>
+        <h2><SparklesIcon />内容检查</h2>
         <p>检查主题、前后衔接和课堂可用性，最多修订一轮；修订稿由你确认采用。</p>
       </div>
       <div className="content-review-actions">
@@ -331,6 +334,7 @@ export function ContentReviewPanel({ presentationId, draftSignature, savedSignat
     <button type="button" className="content-review-refresh" disabled={loadingSource || Boolean(activity)}
       onClick={() => { setSourceError(""); void readSource(); }}>{applyRecovery ? "重新确认采用结果" : "读取最近结果"}</button>
 
+    {primaryAction && <div className="outline-generate-area">{primaryAction}</div>}
     {result && <div className="content-review-result">
       <div className="content-review-result-title">
         <strong className={resultLabel === "文本检查通过" && !stale && !review?.applied ? "content-review-passed" : ""}>
