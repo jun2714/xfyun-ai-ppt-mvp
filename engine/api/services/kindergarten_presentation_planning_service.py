@@ -334,6 +334,59 @@ def _visible_cover_title(
     return topic_focus
 
 
+def _teacher_note_with_projection_copy(note: str, copy, *, usage: str = "") -> str:
+    """Keep exact source sentences, not a guessed summary or a second model call."""
+    lines = list(dict.fromkeys(
+        value.strip() for value in copy
+        if isinstance(value, str) and value.strip() and value.strip() not in note
+    ))
+    details = ["给老师的口头引导：\n" + "\n".join(f"- {line}" for line in lines)] if lines else []
+    if usage and usage not in note:
+        details.append(usage)
+    return "\n\n".join(part for part in [note.strip(), *details] if part)
+
+
+def _prefer_child_visual_projection(plan: KindergartenLessonPlan) -> KindergartenLessonPlan:
+    """Separate child projection and narration before the first draft is saved.
+
+    Never rewrite answer labels or exact picture bindings, and never hide
+    text when the visible word/number itself is the material being taught.
+    """
+    slides = []
+    for slide in plan.slides:
+        screen = slide.screen_content
+        if (slide.slide_type == "cover-scene" or screen.text_is_material
+                or not any(asset.required and asset.role != "background" for asset in slide.assets)):
+            slides.append(slide)
+            continue
+        bindings = {asset.audience_text for asset in slide.assets if asset.audience_text}
+        points = [
+            point for point in screen.points
+            if slide.game or point in bindings
+            # Retain stand-alone math symbols even when a model forgot the flag.
+            or re.fullmatch(r"[\d\s+＋−\-=＝×÷<>＜＞《》.．数，、〇○●①②③④⑤⑥⑦⑧⑨⑩]+", point)
+        ]
+        instruction = screen.instruction
+        if instruction and len(instruction.strip()) > 10:
+            instruction = None
+        moved = [point for point in screen.points if point not in points]
+        if instruction != screen.instruction:
+            moved.append(screen.instruction)
+        if not moved:
+            slides.append(slide)
+            continue
+        note = _teacher_note_with_projection_copy(slide.teacher_note, moved)
+        if len(note) > 12000:
+            # Fail open on readability, never discard pedagogical text.
+            slides.append(slide)
+            continue
+        slides.append(slide.model_copy(update={
+            "screen_content": screen.model_copy(update={"points": points, "instruction": instruction}),
+            "teacher_note": note,
+        }))
+    return plan.model_copy(update={"slides": slides})
+
+
 def _ensure_cover_contract(
     plan: KindergartenLessonPlan,
     content_mode: str,
@@ -347,13 +400,11 @@ def _ensure_cover_contract(
     if len(cover_title) > 80:
         raise ValueError("封面主题超过 80 字，请缩短主题并将详细要求放入补充说明。")
     training = content_mode == "training"
-    prefix = "培训目的：" if training else "活动目标："
     first_goal = next((goal.strip() for goal in plan.lesson_goals if goal.strip()), "")
     # A long goal belongs in the notes, not a cropped fragment on the cover.
     preview = first_goal if len(first_goal) <= 30 else ""
-    preview = preview or ("围绕主题开展研讨与实践" if training else "在观察与互动中获得新的发现")
-    cover_points = [prefix + preview,
-                    "幼儿园园本教研培训" if training else "幼儿园集体教学"]
+    cover_points = ["培训目的：" + (preview or "围绕主题开展研讨与实践"),
+                    "幼儿园园本教研培训"] if training else []
     # A playful title may not name the subject. Carry grounded lesson goals and
     # body asset labels into the cover instead of inventing scenery from it.
     cover_description = (
@@ -377,6 +428,13 @@ def _ensure_cover_contract(
     goals_note = "完整目标：\n" + "\n".join(f"- {goal}" for goal in plan.lesson_goals)
     if goals_note not in note:
         note = (note.rstrip() + "\n\n" + goals_note).strip()
+    if not training:
+        note = _teacher_note_with_projection_copy(
+            note,
+            [*original_first.screen_content.points, original_first.screen_content.instruction]
+            if original_first.slide_type == "cover-scene" else [],
+            usage="使用类型：幼儿园集体教学",
+        )
     if len(note) > 12000:
         raise ValueError("封面目标和备注超过 12000 字，请将详细材料拆分到正文页。")
     cover = original_first.model_copy(
@@ -387,7 +445,7 @@ def _ensure_cover_contract(
             "teaching_goal": (
                 "说明培训主题、目的与使用类型"
                 if content_mode == "training"
-                else "呈现活动主题、目标与使用类型"
+                else "用主题画面引出活动，完整目标留在教师讲稿"
             ),
             "screen_content": original_first.screen_content.model_copy(
                 update={
@@ -716,6 +774,8 @@ async def generate_validated_kindergarten_presentation_outline(
     )
     if content_mode == "training":
         plan = _normalize_training_contracts(plan)
+    else:
+        plan = _prefer_child_visual_projection(plan)
     report = validate_kindergarten_lesson_plan(plan, content_mode=content_mode)
     if report.passed:
         return ValidatedKindergartenPlanningResult(

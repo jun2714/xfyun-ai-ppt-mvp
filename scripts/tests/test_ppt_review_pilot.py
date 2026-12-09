@@ -44,7 +44,7 @@ def test_unknown_completion_blocks_an_autoloop_retry(tmp_path, monkeypatch, caps
     assert (output / "autoloop-inflight.json").exists()
     assert pilot.main() == 0
     assert len(calls) == 1
-    reports = [json.loads(p.read_text()) for p in output.glob("*/review.json")]
+    reports = [json.loads(p.read_text(encoding="utf-8")) for p in output.glob("*/review.json")]
     assert len(reports) == 2
     assert all(r["status"] == "client_error" for r in reports)
     assert all(r["call_attempts"] is None for r in reports)
@@ -61,7 +61,7 @@ def test_complete_failure_is_recorded_without_scheduler_retry(tmp_path, monkeypa
     monkeypatch.setattr(pilot, "post_json", lambda *args: result)
     assert pilot.main() == 0
     assert not (output / "autoloop-inflight.json").exists()
-    report = json.loads(next(output.glob("*/review.json")).read_text())
+    report = json.loads(next(output.glob("*/review.json")).read_text(encoding="utf-8"))
     assert report["status"] == "model_error"
     assert not list(output.glob("*/reviewed-plan.json"))
 
@@ -113,7 +113,7 @@ def test_failed_receipt_keeps_lock_and_blocks_second_model_call(tmp_path, monkey
         with pytest.raises(BrokenPipeError):
             pilot.main()
     assert (output / "autoloop-inflight.json").exists()
-    report = json.loads(next(output.glob("*/review.json")).read_text())
+    report = json.loads(next(output.glob("*/review.json")).read_text(encoding="utf-8"))
     assert report["status"] == "passed"
     assert pilot.main() == 0
     assert len(calls) == 1
@@ -144,7 +144,7 @@ def test_truncated_http_response_keeps_lock_and_blocks_second_post(tmp_path, mon
     monkeypatch.setattr(pilot.request, "build_opener", lambda *args: Opener())
     assert pilot.main() == 0
     assert (output / "autoloop-inflight.json").exists()
-    report = json.loads(next(output.glob("*/review.json")).read_text())
+    report = json.loads(next(output.glob("*/review.json")).read_text(encoding="utf-8"))
     assert report["status"] == "client_error"
     assert report["completion_unknown"] is True
     assert pilot.main() == 0
@@ -251,7 +251,7 @@ def test_preflight_failure_stops_before_post_without_leaving_unknown_lock(tmp_pa
     monkeypatch.setattr(pilot.request, "build_opener", lambda *args: Opener())
     monkeypatch.setattr(pilot, "post_json", lambda *args: (_ for _ in ()).throw(AssertionError("must not post")))
     assert pilot.main() == 2
-    report = json.loads(next(output.glob("*/review.json")).read_text())
+    report = json.loads(next(output.glob("*/review.json")).read_text(encoding="utf-8"))
     assert report["status"] == "client_error"
     assert report["completion_unknown"] is False
     assert not (output / "autoloop-inflight.json").exists()
@@ -260,15 +260,15 @@ def test_preflight_failure_stops_before_post_without_leaving_unknown_lock(tmp_pa
 @pytest.mark.parametrize("field,value", [("timeout_seconds", None), ("max_revision_rounds", 3)])
 def test_invalid_parameters_get_a_readable_report_before_network(tmp_path, monkeypatch, field, value):
     path = _input(tmp_path)
-    body = json.loads(path.read_text())
+    body = json.loads(path.read_text(encoding="utf-8"))
     body[field] = value
-    path.write_text(json.dumps(body))
+    path.write_text(json.dumps(body), encoding="utf-8")
     output = tmp_path / "reports"
     monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--input", str(path), "--output", str(output)])
     monkeypatch.setattr(pilot, "check_api_ready", lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("must not connect")))
     monkeypatch.setattr(pilot, "post_json", lambda *args: (_ for _ in ()).throw(AssertionError("must not post")))
     assert pilot.main() == 2
-    report = json.loads(next(output.glob("*/review.json")).read_text())
+    report = json.loads(next(output.glob("*/review.json")).read_text(encoding="utf-8"))
     assert report["status"] == "client_error"
     assert field in report["message"]
     assert report["completion_unknown"] is False
@@ -289,7 +289,7 @@ def test_ctrl_c_records_unknown_remote_result_and_blocks_a_repeat(tmp_path, monk
     monkeypatch.setattr(pilot, "post_json", interrupted)
     assert pilot.main() == (0 if autoloop else 130)
     assert (output / "autoloop-inflight.json").exists()
-    report = json.loads(next(output.glob("*/review.json")).read_text())
+    report = json.loads(next(output.glob("*/review.json")).read_text(encoding="utf-8"))
     assert report["status"] == "cancelled"
     assert report["completion_unknown"] is True
     assert "本地等待" in report["message"]
@@ -352,9 +352,9 @@ def test_bad_input_is_reported_without_sending_request(tmp_path, monkeypatch):
 
 def test_schema_rejected_slide_still_produces_a_readable_failure_report(tmp_path, monkeypatch, ready_api):
     path = _input(tmp_path)
-    body = json.loads(path.read_text())
+    body = json.loads(path.read_text(encoding="utf-8"))
     body["plan"]["slides"][0].update(screen_content=None, assets=None, interaction=None)
-    path.write_text(json.dumps(body))
+    path.write_text(json.dumps(body), encoding="utf-8")
     output = tmp_path / "reports"
     monkeypatch.setattr(sys, "argv", [str(SCRIPT), "--input", str(path), "--output", str(output)])
     monkeypatch.setattr(pilot, "post_json", lambda *args: (_ for _ in ()).throw(pilot.PilotError("HTTP 422 输入格式不符")))

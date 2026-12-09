@@ -183,10 +183,15 @@ def build_classroom_content(schema, outline):
         raise ValueError("图文卡缺少明确的一对一语义绑定，不能按图片顺序猜测配对。")
     if cards and not unchanged:
         raise ValueError("大纲已修改，请重新匹配课堂版式，不能沿用旧图文卡绑定。")
-    if cards and has_conflicting_card_scenes(bound):
+    pictured_cards = [
+        bound[int(component.split("_")[-1])]
+        for component, field in schema.get("properties", {}).items()
+        if cards and component.startswith("card_") and "visual" in field.get("properties", {})
+    ]
+    if cards and has_conflicting_card_scenes(pictured_cards):
         raise ValueError("独立图文卡重复使用同一段画面描述，请逐张明确自己的对象与动作，不能把合影重复配给不同短句。")
-    if layout_id == "classroom_cover" and len(points) != 2:
-        raise ValueError("课堂封面必须包含活动目标和使用类型两项信息。")
+    if layout_id == "classroom_cover" and len(points) not in ((2,) if training else (0, 2)):
+        raise ValueError("课堂封面可只保留标题，或保留原有的两项说明；教研封面保留两项说明。")
     if layout_id != "classroom_cover" and int(layout_id.rsplit("_", 1)[-1]) != len(points):
         raise ValueError("课堂版式的内容单元数与已确认文案不一致。")
     result = {}
@@ -199,7 +204,8 @@ def build_classroom_content(schema, outline):
             elif component == "invitation" and key == "cue":
                 value = cue
             elif component.startswith("point_") and key == "text":
-                value = points[int(component.split("_")[-1])]
+                index = int(component.split("_")[-1])
+                value = "" if layout_id == "classroom_cover" and not points else points[index]
             elif component.startswith("card_"):
                 index = int(component.split("_")[-1])
                 value = (points[index] if key == "text" else
@@ -239,6 +245,14 @@ def build_classroom_content(schema, outline):
     if not unchanged:
         metadata["required_asset_semantics"] = []
         metadata["asset_contracts"] = []
+    elif layout_id == "classroom_cards_matching_6":
+        # Candidate text is intentionally not an image slot on the new layout.
+        # Preserve its text and answer mapping without charging or requiring an image.
+        metadata["asset_contracts"] = [asset.model_dump(mode="json") for asset in pictured_cards]
+        visible_image_semantics = {asset.semantic_label for asset in pictured_cards}
+        metadata["required_asset_semantics"] = [
+            label for label in contract.required_asset_semantics if label in visible_image_semantics
+        ]
     result["__content_contract__"] = metadata
     note = contract.teacher_note or ""
     if contract.interaction_instruction and contract.interaction_instruction not in note:
@@ -248,5 +262,7 @@ def build_classroom_content(schema, outline):
         guidance = interaction_speaker_notes(outline)
         if guidance and guidance not in note:
             note += "\n" + guidance
+    if layout_id == "classroom_cards_matching_6":
+        note += "\n放映时：先请幼儿选一个对象，再由教师读出线索，请幼儿选一张来配对。下载版可用口头或实体卡片配对，再翻到揭晓页核对。"
     result["__speaker_note__"] = note.strip()
     return result

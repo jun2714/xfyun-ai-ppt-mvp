@@ -1,4 +1,5 @@
 import copy
+from uuid import uuid4
 
 import pytest
 
@@ -8,6 +9,8 @@ from api.v1.ppt.endpoints.presentation import (
 )
 from models.presentation_layout import PresentationLayoutModel, SlideLayoutModel
 from models.presentation_outline_model import PresentationOutlineModel, SlideOutlineModel, SlideContentContract
+from models.sql.slide import SlideModel
+from services.asset_planning_service import build_asset_plan
 from services.classroom_content_mapping import build_classroom_content
 from services.teaching_interaction_service import teaching_page_role, interaction_speaker_notes
 from templates.education_catalog import build_education_pack, INTERACTIVE_PACK_IDS
@@ -117,10 +120,11 @@ def test_three_choice_cards_make_all_candidates_equally_prominent():
     assert len({(e["size"]["width"], e["size"]["height"]) for e in images}) == 1
 
 
-def test_six_card_matching_uses_independent_images_without_giving_away_pairs():
+def test_six_card_matching_keeps_three_object_images_and_three_unillustrated_clues():
     pairs = {"双峰骆驼": "两个驼峰", "耳廓狐": "大耳朵", "沙漠陆龟": "硬壳"}
     points = [*pairs, *pairs.values()]
     slide = outline("matching", "match", points=points, game_answer_map=pairs,
+                    required_asset_semantics=points,
                     asset_contracts=[
                         dict(planning_slot=f"card-{index}", semantic_label=point,
                              audience_text=point, description=f"只画出{point}")
@@ -139,6 +143,18 @@ def test_six_card_matching_uses_independent_images_without_giving_away_pairs():
     assert [card["text"] for card in cards[:3]] == points[:3]
     assert {card["text"] for card in cards[3:]} == set(pairs.values())
     assert all(pairs[left["text"]] != right["text"] for left, right in zip(cards[:3], cards[3:]))
-    assert all(f"只画出{card['text']}" in card["visual"]["image_prompt"] for card in cards)
+    assert all(f"只画出{card['text']}" in card["visual"]["image_prompt"] for card in cards[:3])
+    assert all(set(card) == {"text"} for card in cards[3:])
+    assert set(content["__content_contract__"]["required_asset_semantics"]) == set(pairs)
+    assert len(content["__content_contract__"]["asset_contracts"]) == 3
+    assert content["__content_contract__"]["game_answer_map"] == pairs
+    source = next(layout for layout in template.layouts["layouts"] if layout["id"] == chosen.id)
+    ui = _apply_template_content_to_ui(copy.deepcopy(source), content)
+    images = [e for c in ui["components"] for e in c["elements"] if e["type"] == "image"]
+    assert len(images) == 3
+    prepared = SlideModel(presentation=uuid4(), index=0, layout_group=template.id,
+                          layout=chosen.id, content=content, ui=ui)
+    assert len(build_asset_plan([prepared])) == 3
+    assert "下载版可用口头或实体卡片配对" in content["__speaker_note__"]
     assert "双峰骆驼 → 两个驼峰" in content["__speaker_note__"]
     assert slide.content_contract.screen_points == points

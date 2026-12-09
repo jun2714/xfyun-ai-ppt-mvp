@@ -519,8 +519,8 @@ def test_classroom_without_cover_gets_cover_without_losing_opening_content():
     assert len(normalized.slides) == len(source.slides) + 1
     assert normalized.slides[0].slide_type == "cover-scene"
     assert normalized.slides[0].screen_content.title == "认识森林动物"
-    assert normalized.slides[0].screen_content.points[0].startswith("活动目标：")
-    assert normalized.slides[0].screen_content.points[1] == "幼儿园集体教学"
+    assert normalized.slides[0].screen_content.points == []
+    assert "使用类型：幼儿园集体教学" in normalized.slides[0].teacher_note
     assert normalized.slides[1].screen_content.title == original_content
     assert [slide.slide_no for slide in normalized.slides] == [1, 2, 3]
 
@@ -904,7 +904,8 @@ def test_cover_keeps_whole_short_goal_and_rejects_overlong_title():
     plan = _plan()
     plan.lesson_goals = ["观察叶片的形状。"]
     result = planning_service._ensure_cover_contract(plan, "classroom")
-    assert result.slides[0].screen_content.points[0] == "活动目标：观察叶片的形状。"
+    assert result.slides[0].screen_content.points == []
+    assert "观察叶片的形状。" in result.slides[0].teacher_note
     plan.meta.topic = "长主题" * 30
     plan.slides[0].screen_content.title = "长主题" * 30
     with pytest.raises(ValueError, match="请缩短主题"):
@@ -927,7 +928,46 @@ def test_classroom_cover_normalization_drops_incompatible_realistic_requirement(
     cover = planning_service._ensure_cover_contract(plan, "classroom").slides[0]
     assert cover.visual_representation == "illustration"
     assert cover.assets[0].role == "background"
-    assert cover.screen_content.points.count("幼儿园集体教学") == 1
+    assert cover.screen_content.points == []
+    assert cover.teacher_note.count("使用类型：幼儿园集体教学") == 1
+
+
+def test_visual_projection_moves_explanations_without_breaking_lesson_specific_material():
+    plan = _plan()
+    scene = plan.slides[1]
+    scene.game = None
+    scene.slide_type = "image-observation"
+    scene.screen_content.title = "看看两块积木"
+    scene.screen_content.points = ["三角积木", "光照方向不同会使阴影朝不同方向"]
+    scene.screen_content.instruction = "请孩子看看两块积木，再说一说哪里不一样。"
+    scene.assets[0].audience_text = "三角积木"
+    reveal, original = plan.slides[2], scene.model_dump()
+
+    for domain in ("science", "social", "art", "health", "comprehensive"):
+        plan.meta.domain = domain
+        result = planning_service._prefer_child_visual_projection(plan)
+        projected = result.slides[1]
+        assert projected.screen_content.points == ["三角积木"]
+        assert projected.screen_content.instruction is None
+        assert projected.assets == scene.assets
+        assert "光照方向不同会使阴影朝不同方向" in projected.teacher_note
+        assert scene.screen_content.instruction in projected.teacher_note
+        assert result.slides[2].screen_content.points == reveal.screen_content.points
+        assert result.slides[2].game == reveal.game
+        assert scene.model_dump() == original
+
+    plan.meta.domain = "language"
+    scene.screen_content.text_is_material = True
+    assert planning_service._prefer_child_visual_projection(plan).slides[1] == scene
+
+    plan.meta.domain = "math"
+    scene.screen_content.text_is_material = False
+    scene.screen_content.points = ["1＋2＝3", "把两组实物合在一起以后数一数"]
+    scene.assets[0].audience_text = None
+    assert planning_service._prefer_child_visual_projection(plan).slides[1].screen_content.points == ["1＋2＝3"]
+
+    scene.assets = []
+    assert planning_service._prefer_child_visual_projection(plan).slides[1] == scene
 
 
 def test_planner_normalizes_missing_asset_id_without_inventing_subject_or_answer():

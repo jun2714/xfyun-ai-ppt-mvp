@@ -79,6 +79,27 @@ def test_cover_role_uses_dedicated_editable_title_layout():
     assert text_boxes[1]["position"]["y"] + text_boxes[1]["size"]["height"] < text_boxes[2]["position"]["y"]
 
 
+def test_child_cover_does_not_require_adult_copy():
+    template, schemas = _pack()
+    draft = SlideOutlineModel(
+        content="去看影子",
+        content_contract=SlideContentContract(
+            preserve_visible_copy=True, screen_title="去看影子", classroom_role="cover-scene",
+            teacher_note="活动目标：用手电观察影子出现在哪里。",
+        ),
+    )
+    assert preferred_classroom_layout(draft) == "classroom_cover"
+    result = build_classroom_content(schemas["classroom_cover"], draft)
+    assert result["point_0"]["text"] == result["point_1"]["text"] == ""
+    jsonschema.validate({k:v for k,v in result.items() if not k.startswith("__")}, schemas["classroom_cover"])
+    layout = next(row for row in template.layouts["layouts"] if row["id"] == "classroom_cover")
+    hydrated = _apply_template_content_to_ui(layout, result)
+    texts = ["".join(run["text"] for run in box["runs"])
+             for box in _collect_non_decorative_text_elements(hydrated["components"])]
+    assert [copy for copy in texts if copy] == ["去看影子"]
+    assert "活动目标" in result["__speaker_note__"]
+
+
 def test_reversed_image_assets_still_match_their_exact_captions():
     _, schemas = _pack()
     outline = _outline()

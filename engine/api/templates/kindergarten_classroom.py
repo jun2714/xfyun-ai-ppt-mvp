@@ -50,6 +50,8 @@ def classroom_layouts():
     purpose = _label("text", 592, 390, 592, 172, 32, color="#51636F")
     purpose["font"]["bold"] = False
     context_label = _label("text", 592, 586, 592, 56, 32, color="#79512D")
+    # Bindable for old reviewed outlines, blank by default for child projection.
+    purpose["min_length"] = context_label["min_length"] = 0
     layouts = [{
         "id": "classroom_cover",
         "description": "主题 AI 无字背景；右侧原生白色标题面板，标题与简短导语可编辑。",

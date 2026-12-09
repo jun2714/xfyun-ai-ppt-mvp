@@ -149,7 +149,7 @@ def _cards(prefix, spec, role, count, teacher, *, roomy=False):
 def _matching_six(prefix, spec):
     components = _base(spec, "matching", False)
     paper = components[0]["elements"]
-    for column, heading in enumerate(("要配对的对象", "候选项")):
+    for column, heading in enumerate(("要配对的对象", "找线索")):
         label = _text(f"matching-heading-{column}", 48 + column * 608, 156, 570, 34, spec, 30, bold=True)
         label["runs"] = [{"text": heading}]
         label["decorative"] = True
@@ -159,13 +159,23 @@ def _matching_six(prefix, spec):
         x, y = 48 + column * 608, 190 + row * 145
         paper.append(_rect(f"matching-panel-{index}", x - 5, y, 581, 132,
                            spec["secondary"] if column == 0 else spec["soft"]))
-        components.append(_component(f"card_{index}", "只绑定一个待配对象或候选项的独立图文卡", [
-            _picture("visual", x + 7, y + 8, 205, 116),
-            _text("text", x + 225, y + 19, 330, 94, spec, 32, bold=True),
-        ]))
+        if column == 0:
+            elements = [
+                _picture("visual", x + 7, y + 8, 205, 116),
+                _text("text", x + 225, y + 19, 330, 94, spec, 32, bold=True),
+            ]
+        else:
+            # A generated image of the whole subject gives the match away.
+            # Use a numbered, teacher-readable clue instead of another paid asset.
+            number = _text(f"clue-number-{row}", x + 18, y + 38, 48, 62, spec, 32, bold=True)
+            number["runs"] = [{"text": ("A", "B", "C")[row]}]
+            number["decorative"] = True
+            paper.append(number)
+            elements = [_text("text", x + 82, y + 20, 473, 96, spec, 32, bold=True)]
+        components.append(_component(f"card_{index}", "固定显示对应的对象或线索原文，不提前展示答案", elements))
     return dict(id=f"{prefix}_cards_matching_6",
-                description="三张待配卡和三张候选卡，各有独立图片。教师带领指认与核对。",
-                components=components, metadata=_metadata("matching", 6, 6))
+                description="三张对象图卡和三张乱序线索卡，教师带领选择；静态导出保留题目，由后续揭晓页核对。",
+                components=components, metadata=_metadata("matching", 6, 3))
 
 
 def build_activity_template(template_id):

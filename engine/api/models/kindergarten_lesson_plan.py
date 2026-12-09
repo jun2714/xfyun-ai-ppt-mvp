@@ -69,6 +69,10 @@ class ScreenContent(BaseModel):
     title: str = Field(min_length=1, max_length=80)
     points: List[str] = Field(default_factory=list, max_length=6)
     instruction: Optional[str] = Field(default=None, max_length=120)
+    text_is_material: bool = Field(
+        default=False,
+        description="True only if the visible words, numbers, symbols, or exact text requested by the teacher are the material children need to inspect or use. Not for ordinary explanation.",
+    )
 
 
 class LessonInteraction(BaseModel):

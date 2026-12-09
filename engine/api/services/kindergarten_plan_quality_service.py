@@ -317,17 +317,22 @@ def _validate_slide(
     visible_chars = len(slide.screen_content.title)
     visible_chars += sum(len(point) for point in slide.screen_content.points)
     visible_chars += len(slide.screen_content.instruction or "")
-    if visible_chars > 150:
+    child_visual = content_mode == "classroom" and not slide.screen_content.text_is_material
+    display_limit = 75 if child_visual else 150
+    if visible_chars > display_limit:
         issues.append(
             KindergartenPlanIssue(
                 severity="warning",
                 code="visible-copy-too-dense",
-                message="幼儿课堂页可见文字超过 150 字，建议拆页或压缩为关键词。",
+                message=(
+                    "儿童屏幕文字偏多：把解释、口令和答案依据移到教师讲稿；让孩子能从图或动作理解任务。"
+                    if child_visual else "本页可见文字较多，建议拆页或只保留关键内容。"
+                ),
                 slide_no=slide.slide_no,
             )
         )
 
-    if len(slide.screen_content.points) > 4:
+    if child_visual and slide.game is None and len(slide.screen_content.points) > 3:
         issues.append(
             KindergartenPlanIssue(
                 severity="warning",
