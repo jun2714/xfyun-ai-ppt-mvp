@@ -12,6 +12,8 @@ import { Slide } from "../../types/slide";
 import SlideScale from "../../components/PresentationRender";
 import type { Theme } from "../../services/api/types";
 import { applyPresentationThemeToElement } from "../utils/applyPresentationThemeDom";
+import ClassroomMatchingGame from "./ClassroomMatchingGame";
+import { classroomGameConsumesKey, getClassroomMatching } from "../utils/classroomMatching";
 
 interface PresentationModeProps {
   slides: Slide[];
@@ -227,6 +229,8 @@ const PresentationMode: React.FC<PresentationModeProps> = ({
   }, [currentSlide, slideCount]);
 
   const activeSlide = slideCount > 0 ? slides[activeSlideIndex] : null;
+  const matchingGame = useMemo(() => getClassroomMatching(activeSlide), [activeSlide]);
+  const hasClassroomGame = matchingGame !== null;
   const currentSpeakerNote = useMemo(
     () => activeSlide?.speaker_note?.trim() || "",
     [activeSlide]
@@ -241,14 +245,14 @@ const PresentationMode: React.FC<PresentationModeProps> = ({
 
   const scheduleChromeHide = useCallback(() => {
     clearChromeTimer();
-    if (showSlideGrid || notesPanelOpen) {
+    if (showSlideGrid || notesPanelOpen || hasClassroomGame) {
       setChromeVisible(true);
       return;
     }
     hideChromeTimerRef.current = setTimeout(() => {
       setChromeVisible(false);
     }, CHROME_HIDE_MS);
-  }, [clearChromeTimer, notesPanelOpen, showSlideGrid]);
+  }, [clearChromeTimer, notesPanelOpen, showSlideGrid, hasClassroomGame]);
 
   const revealChrome = useCallback(() => {
     setChromeVisible(true);
@@ -288,6 +292,7 @@ const PresentationMode: React.FC<PresentationModeProps> = ({
 
   const handleKeyDown = useCallback(
     (event: KeyboardEvent) => {
+      if (classroomGameConsumesKey(event.key, event.target)) return;
       const navKeys = [
         "ArrowRight",
         "ArrowLeft",
@@ -380,7 +385,7 @@ const PresentationMode: React.FC<PresentationModeProps> = ({
   }, [handleKeyDown]);
 
   const handleSlideAreaClick = (event: React.MouseEvent) => {
-    if ((event.target as HTMLElement).closest(".presentation-controls")) return;
+    if ((event.target as Element).closest(".presentation-controls, [data-classroom-matching]")) return;
     const clickX = event.clientX;
     const width = window.innerWidth;
     if (clickX < width / 5) goPrev();
@@ -445,17 +450,22 @@ const PresentationMode: React.FC<PresentationModeProps> = ({
           <main
             className={cn(
               "absolute left-0 right-0 top-0 min-h-0 overflow-hidden bg-black transition-[right,bottom] duration-200",
-              isFullscreen ? "bottom-0" : "bottom-[70px]",
+              isFullscreen && !hasClassroomGame ? "bottom-0" : "bottom-[70px]",
               notesPanelOpen && "md:right-[302px]"
             )}
           >
             <div className="h-full w-full overflow-hidden">
-              <PresentationModeSlide
+              {matchingGame ? (
+                <ClassroomMatchingGame
+                  key={`${activeSlide.id ?? activeSlideIndex}:${matchingGame.id}`}
+                  game={matchingGame}
+                />
+              ) : <PresentationModeSlide
                 slide={activeSlide}
                 slideIndex={activeSlideIndex}
                 theme={theme}
                 fonts={fonts}
-              />
+              />}
             </div>
           </main>
 

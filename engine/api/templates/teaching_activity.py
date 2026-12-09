@@ -72,7 +72,7 @@ def _scene(prefix, spec, role, count, teacher, *, roomy=False):
         image_box, text_box, cols = ((48, 180, 720, 430), (808, 180, 424, 430), 1)
     elif role == "compare":
         image_box, text_box, cols = (48, 176, 1184, 240), (48, 440, 1184, 176), min(max(count, 1), 3)
-    elif role in {"choice", "question"}:
+    elif role in {"choice", "question", "matching", "classify", "imitate"}:
         image_box, text_box, cols = (48, 186, 660, 420), (756, 186, 476, 420), 1
     elif role == "reveal":
         image_box, text_box, cols = (48, 184, 500, 424), (596, 184, 636, 424), 1
@@ -117,7 +117,9 @@ def _cards(prefix, spec, role, count, teacher, *, roomy=False):
     paper = components[0]["elements"]
     # Native numbering is intentionally absent: item order must not reveal a
     # sequence answer or imply a correct choice on a question page.
-    grid = role in {"choice", "recap"} and count > 2 and not roomy
+    # Three choices sit on one row so young children can compare equally sized
+    # candidates at a glance. Four would make each projected image too narrow.
+    grid = (role == "choice" and count == 4 or role == "recap" and count > 2) and not roomy
     cols = 2 if grid else count
     rows = (count + cols - 1) // cols
     width = (1184 - 24 * (cols - 1)) / cols
@@ -142,6 +144,38 @@ def _cards(prefix, spec, role, count, teacher, *, roomy=False):
     return dict(id=f"{prefix}_cards_{variant}_{count}",
                 description=f"{spec['name']}：{ROLE_LABELS[role]}，{count}个独立图文单元{'，宽松正文' if roomy else ''}。",
                 components=components, metadata=_metadata(role, count, count))
+
+
+def _matching_six(prefix, spec):
+    components = _base(spec, "matching", False)
+    paper = components[0]["elements"]
+    for column, heading in enumerate(("要配对的对象", "找线索")):
+        label = _text(f"matching-heading-{column}", 48 + column * 608, 156, 570, 34, spec, 30, bold=True)
+        label["runs"] = [{"text": heading}]
+        label["decorative"] = True
+        paper.append(label)
+    for index in range(6):
+        column, row = divmod(index, 3)
+        x, y = 48 + column * 608, 190 + row * 145
+        paper.append(_rect(f"matching-panel-{index}", x - 5, y, 581, 132,
+                           spec["secondary"] if column == 0 else spec["soft"]))
+        if column == 0:
+            elements = [
+                _picture("visual", x + 7, y + 8, 205, 116),
+                _text("text", x + 225, y + 19, 330, 94, spec, 32, bold=True),
+            ]
+        else:
+            # A generated image of the whole subject gives the match away.
+            # Use a numbered, teacher-readable clue instead of another paid asset.
+            number = _text(f"clue-number-{row}", x + 18, y + 38, 48, 62, spec, 32, bold=True)
+            number["runs"] = [{"text": ("A", "B", "C")[row]}]
+            number["decorative"] = True
+            paper.append(number)
+            elements = [_text("text", x + 82, y + 20, 473, 96, spec, 32, bold=True)]
+        components.append(_component(f"card_{index}", "固定显示对应的对象或线索原文，不提前展示答案", elements))
+    return dict(id=f"{prefix}_cards_matching_6",
+                description="三张对象图卡和三张乱序线索卡，教师带领选择；静态导出保留题目，由后续揭晓页核对。",
+                components=components, metadata=_metadata("matching", 6, 3))
 
 
 def build_activity_template(template_id):
@@ -171,6 +205,8 @@ def build_activity_template(template_id):
         for role in ROLE_LABELS:
             layouts.append(_cards(prefix, spec, role, count, teacher))
         layouts.append(_cards(prefix, spec, "compare", count, teacher, roomy=True))
+    if not teacher:
+        layouts.append(_matching_six(prefix, spec))
     for layout in layouts:
         for component in layout["components"]:
             for element in component["elements"]:

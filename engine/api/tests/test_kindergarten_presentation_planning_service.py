@@ -12,6 +12,81 @@ from services.kindergarten_lesson_planning_service import (
 from api.v1.ppt.endpoints import kindergarten as kindergarten_endpoint
 
 
+def test_planner_captures_exact_document_context_once_for_later_review(monkeypatch):
+    plan = _plan()
+    original = planning_service.ValidatedKindergartenPlanningResult(
+        plan=plan, outline=plan.to_presentation_outline(),
+        quality=planning_service.validate_kindergarten_lesson_plan(plan), attempts=1,
+    )
+    reads, calls = [], []
+
+    async def source(payload):
+        reads.append(payload)
+        return "上传资料的实际正文：围绕两种动物的可见外形开展比较。"
+
+    async def generate(**kwargs):
+        calls.append(kwargs)
+        return original
+
+    async def connected():
+        return False
+
+    monkeypatch.setattr(kindergarten_endpoint, "_planning_source_context", source)
+    monkeypatch.setattr(kindergarten_endpoint, "generate_validated_kindergarten_presentation_outline", generate)
+    monkeypatch.setattr(kindergarten_endpoint, "get_kindergarten_planner_runtime",
+                        lambda: SimpleNamespace(total_timeout_seconds=30, model="fixture"))
+    payload = kindergarten_endpoint.KindergartenLessonPlanRequest(topic="认识森林动物")
+    result = asyncio.run(kindergarten_endpoint._generate_validated_plan(
+        payload, SimpleNamespace(is_disconnected=connected),
+    ))
+    assert len(reads) == len(calls) == 1
+    assert result.source_context == calls[0]["source_context"]
+    assert result.source_context.startswith("上传资料的实际正文")
+    assert original.source_context is None
+    assert result.plan == original.plan
+
+
+def test_reviewable_quality_failure_keeps_the_same_planning_sources(monkeypatch):
+    plan = _plan(reveal_answer="A")
+    report = planning_service.validate_kindergarten_lesson_plan(plan)
+
+    async def source(payload):
+        return "只用本次上传的原始观察记录。"
+
+    async def generate(**kwargs):
+        raise planning_service.KindergartenPlanningQualityError(report, 1, plan)
+
+    async def connected():
+        return False
+
+    monkeypatch.setattr(kindergarten_endpoint, "_planning_source_context", source)
+    monkeypatch.setattr(kindergarten_endpoint, "generate_validated_kindergarten_presentation_outline", generate)
+    monkeypatch.setattr(kindergarten_endpoint, "get_kindergarten_planner_runtime",
+                        lambda: SimpleNamespace(total_timeout_seconds=30, model="fixture"))
+    result = asyncio.run(kindergarten_endpoint._generate_reviewable_plan(
+        kindergarten_endpoint.KindergartenLessonPlanRequest(topic="认识森林动物"),
+        SimpleNamespace(is_disconnected=connected),
+    ))
+    assert result.source_context == "只用本次上传的原始观察记录。"
+    assert result.attempts == 1
+    assert result.plan == plan
+
+
+def test_ai_background_routing_keeps_review_source_context():
+    plan = _plan()
+    result = planning_service.ValidatedKindergartenPlanningResult(
+        plan=plan, outline=plan.to_presentation_outline(),
+        quality=planning_service.validate_kindergarten_lesson_plan(plan), attempts=1,
+        source_context="本次教师提供的观察材料。",
+    )
+    payload = kindergarten_endpoint.KindergartenPresentationCreateRequest(
+        topic=plan.meta.topic, visual_mode="ai-background",
+    )
+    visual, _, _ = kindergarten_endpoint._apply_visual_mode(payload, result)
+    assert visual.source_context == result.source_context
+    assert visual.plan == result.plan
+
+
 @pytest.mark.parametrize("visible_wrong", [True, False])
 def test_conflicting_answers_stop_real_planning_pipeline_without_paid_retry(monkeypatch, visible_wrong):
     plan = _plan(reveal_answer="A")
@@ -80,9 +155,9 @@ def test_lesson_prompt_requires_cross_slide_coherence():
     assert "先教后练" in system_prompt
     assert "前面提出的问题必须在后面得到明确回应" in system_prompt
     assert "结尾回顾必须回扣 lesson_goals" in system_prompt
-    assert "幼儿惊喜感与幻想表达" in system_prompt
+    assert "开场与幼儿参与" in system_prompt
     assert "忠于这些锚点、孩子愿意参与" in user_prompt
-    assert "儿童惊喜钩子" in user_prompt
+    assert "不套固定来信" in user_prompt
 
 
 def test_classroom_prompt_uses_generic_topic_semantic_anchors():
@@ -444,8 +519,8 @@ def test_classroom_without_cover_gets_cover_without_losing_opening_content():
     assert len(normalized.slides) == len(source.slides) + 1
     assert normalized.slides[0].slide_type == "cover-scene"
     assert normalized.slides[0].screen_content.title == "认识森林动物"
-    assert normalized.slides[0].screen_content.points[0].startswith("活动目标：")
-    assert normalized.slides[0].screen_content.points[1] == "幼儿园集体教学"
+    assert normalized.slides[0].screen_content.points == []
+    assert "使用类型：幼儿园集体教学" in normalized.slides[0].teacher_note
     assert normalized.slides[1].screen_content.title == original_content
     assert [slide.slide_no for slide in normalized.slides] == [1, 2, 3]
 
@@ -829,7 +904,8 @@ def test_cover_keeps_whole_short_goal_and_rejects_overlong_title():
     plan = _plan()
     plan.lesson_goals = ["观察叶片的形状。"]
     result = planning_service._ensure_cover_contract(plan, "classroom")
-    assert result.slides[0].screen_content.points[0] == "活动目标：观察叶片的形状。"
+    assert result.slides[0].screen_content.points == []
+    assert "观察叶片的形状。" in result.slides[0].teacher_note
     plan.meta.topic = "长主题" * 30
     plan.slides[0].screen_content.title = "长主题" * 30
     with pytest.raises(ValueError, match="请缩短主题"):
@@ -844,3 +920,65 @@ def test_classroom_cover_keeps_child_title_instead_of_generation_prompt():
     assert result.slides[0].screen_content.title == "森林里来一封信，谁是自然小侦探？"
     assert result.slides[0].slide_type == "cover-scene"
     assert not result.slides[0].screen_content.title.lower().endswith("ppt")
+
+
+def test_classroom_cover_normalization_drops_incompatible_realistic_requirement():
+    plan = _plan()
+    plan.slides[0].visual_representation = "realistic"
+    cover = planning_service._ensure_cover_contract(plan, "classroom").slides[0]
+    assert cover.visual_representation == "illustration"
+    assert cover.assets[0].role == "background"
+    assert cover.screen_content.points == []
+    assert cover.teacher_note.count("使用类型：幼儿园集体教学") == 1
+
+
+def test_visual_projection_moves_explanations_without_breaking_lesson_specific_material():
+    plan = _plan()
+    scene = plan.slides[1]
+    scene.game = None
+    scene.slide_type = "image-observation"
+    scene.screen_content.title = "看看两块积木"
+    scene.screen_content.points = ["三角积木", "光照方向不同会使阴影朝不同方向"]
+    scene.screen_content.instruction = "请孩子看看两块积木，再说一说哪里不一样。"
+    scene.assets[0].audience_text = "三角积木"
+    reveal, original = plan.slides[2], scene.model_dump()
+
+    for domain in ("science", "social", "art", "health", "comprehensive"):
+        plan.meta.domain = domain
+        result = planning_service._prefer_child_visual_projection(plan)
+        projected = result.slides[1]
+        assert projected.screen_content.points == ["三角积木"]
+        assert projected.screen_content.instruction is None
+        assert projected.assets == scene.assets
+        assert "光照方向不同会使阴影朝不同方向" in projected.teacher_note
+        assert scene.screen_content.instruction in projected.teacher_note
+        assert result.slides[2].screen_content.points == reveal.screen_content.points
+        assert result.slides[2].game == reveal.game
+        assert scene.model_dump() == original
+
+    plan.meta.domain = "language"
+    scene.screen_content.text_is_material = True
+    assert planning_service._prefer_child_visual_projection(plan).slides[1] == scene
+
+    plan.meta.domain = "math"
+    scene.screen_content.text_is_material = False
+    scene.screen_content.points = ["1＋2＝3", "把两组实物合在一起以后数一数"]
+    scene.assets[0].audience_text = None
+    assert planning_service._prefer_child_visual_projection(plan).slides[1].screen_content.points == ["1＋2＝3"]
+
+    scene.assets = []
+    assert planning_service._prefer_child_visual_projection(plan).slides[1] == scene
+
+
+def test_planner_normalizes_missing_asset_id_without_inventing_subject_or_answer():
+    from services.kindergarten_lesson_planning_service import _normalize_planner_payload
+
+    raw = {"slides": [{"game": {"answer_key": None}, "assets": [
+        {"semantic_label": "绘本场景", "observation_subjects": None},
+        {"slot": "asset-1", "semantic_label": "耳廓狐", "qa_required": False,
+         "observation_subjects": [{"name": "耳廓狐", "environment": "沙漠", "distinguishing_features": ["大耳朵"]}]},
+    ]}]}
+    slide = _normalize_planner_payload(raw)["slides"][0]
+    assert slide["assets"][0] == {"slot": "asset-1-local", "semantic_label": "绘本场景", "observation_subjects": []}
+    assert slide["assets"][1]["slot"] == "asset-1" and slide["assets"][1]["qa_required"]
+    assert slide["game"]["answer_key"] is None

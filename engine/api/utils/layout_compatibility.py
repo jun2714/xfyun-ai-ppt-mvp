@@ -205,9 +205,10 @@ def get_allowed_layout_indices_for_outline(
             preferred_classroom_layout, build_classroom_content,
         )
         choices = []
+        six_card_matching = any(layout.id == "classroom_cards_matching_6" for layout in presentation_layout.slides)
         for index, slide in enumerate(presentation_outline.slides):
             try:
-                preferred = preferred_classroom_layout(slide, index)
+                preferred = preferred_classroom_layout(slide, index, six_card_matching=six_card_matching)
                 if audience == "teacher":
                     preferred = preferred.replace("classroom_", "classroom_training_", 1)
                 # Keep the semantic family and exact point/image count. A card

@@ -389,6 +389,7 @@ async def generate_structured_with_schema_retries(
     use_provider_extra_body: bool = True,
     call_timeout_seconds: Optional[float] = None,
     force_stream: bool = False,
+    normalize_content: Optional[Callable[[dict], dict]] = None,
 ) -> dict:
     """
     Parse retries (inner loop) plus optional JSON Schema validation feedback loops (outer loop),
@@ -431,6 +432,8 @@ async def generate_structured_with_schema_retries(
                 detail="LLM did not return any content",
             )
 
+        if normalize_content is not None:
+            content = normalize_content(content)
         if not validate_schema:
             return content
 
