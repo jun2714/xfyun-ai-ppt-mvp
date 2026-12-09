@@ -4,7 +4,7 @@ import { createPortal } from "react-dom";
 
 import { Card } from "@/components/ui/card";
 import { DashboardApi } from "@/app/(presentation-generator)/services/api/dashboard";
-import { Archive, AlertTriangle, Copy, EllipsisVertical, Loader2, Trash } from "lucide-react";
+import { Archive, AlertTriangle, Bookmark, Copy, EllipsisVertical, Loader2, Trash } from "lucide-react";
 import {
   Popover,
   PopoverTrigger,
@@ -90,6 +90,21 @@ export const PresentationCard = ({
       notify.error("无法删除演示文稿", response?.message || "删除演示文稿时发生错误。" );
     }
     setIsDeleting(false);
+  };
+
+  const handleSaveLibrary = () => {
+    const payload = {
+      type: "teachnova:save-library",
+      name: displayTitle,
+      presentationId: id,
+      slideCount: presentation?.n_slides ?? presentation?.slides?.length ?? 0,
+    };
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage(payload, "*");
+      notify.success("请确认保存", "已打开个人资源库，确认后即可收藏这套课件。");
+      return;
+    }
+    notify.warning("请从教学平台打开", "在 TeachNova 里打开课件后，才能收藏到个人资源库。");
   };
 
   const handleDuplicate = async () => {
@@ -243,6 +258,19 @@ export const PresentationCard = ({
                 <EllipsisVertical className="w-6 h-6 text-gray-500" />
               </PopoverTrigger>
               <PopoverContent align="end" className="bg-white w-[200px]">
+                {!isUnsupported && !isGenerating && !isIncomplete && (
+                  <button
+                    className="flex items-center justify-between w-full px-2 py-1 hover:bg-gray-100"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handleSaveLibrary();
+                    }}
+                  >
+                    <p>存入资源库</p>
+                    <Bookmark className="h-4 w-4 text-gray-500" />
+                  </button>
+                )}
                 {!isUnsupported && (
                   <button
                     className="flex items-center justify-between w-full px-2 py-1 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-60"

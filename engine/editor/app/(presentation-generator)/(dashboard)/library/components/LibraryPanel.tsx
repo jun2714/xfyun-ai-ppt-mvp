@@ -499,7 +499,7 @@ export default function LibraryPanel() {
               Case Library
             </p>
             <h3 className="bg-[linear-gradient(105deg,#1F163B_0%,#5146E5_58%,#7A5AF8_100%)] bg-clip-text text-[28px] font-semibold tracking-[-0.04em] text-transparent">
-              素材库
+              PPT素材库
             </h3>
             <p className="text-sm text-[#667085]">
               点封面可浏览全部页。下载的是官方原件；点编辑会复制一份到你的项目，不会覆盖素材库文件。

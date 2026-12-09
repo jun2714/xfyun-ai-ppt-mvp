@@ -9,6 +9,25 @@ import { NextRequest } from "next/server.js";
 
 const editorRoot = process.cwd();
 
+test("export runtime resolves when the server starts from the repository root", async (context) => {
+  const bundled = await bundleModule("lib/run-bundled-presentation-export.ts");
+  const previous = [process.env.EXPORT_PACKAGE_ROOT, process.env.EXPORT_RUNTIME_DIR];
+  delete process.env.EXPORT_PACKAGE_ROOT;
+  delete process.env.EXPORT_RUNTIME_DIR;
+  const repoRoot = path.resolve(editorRoot, "../..");
+  const cwdMock = context.mock.method(process, "cwd", () => repoRoot);
+  try {
+    assert.equal(bundled.module.getExportPackageRoot(), path.join(repoRoot, "engine/export/runtime"));
+  } finally {
+    cwdMock.mock.restore();
+    ["EXPORT_PACKAGE_ROOT", "EXPORT_RUNTIME_DIR"].forEach((key, i) => {
+      if (previous[i] === undefined) delete process.env[key];
+      else process.env[key] = previous[i];
+    });
+    await bundled.dispose();
+  }
+});
+
 async function bundleModule(entryPoint) {
   // Keep the temporary bundle under the editor package so Node can resolve
   // package exports such as next/server.js from the package's node_modules.

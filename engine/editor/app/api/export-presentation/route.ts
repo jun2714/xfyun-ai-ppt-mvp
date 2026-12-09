@@ -185,7 +185,7 @@ export async function POST(req: NextRequest) {
   try {
     if (!(await bundledExportPackageAvailable())) {
       throw new Error(
-        "presentation-export runtime is not available. Run scripts/sync-presentation-export.cjs to install it."
+        "presentation-export runtime is not available. From the project root run: node engine/export/sync-runtime.cjs. Verify EXPORT_PACKAGE_ROOT and BUILT_PYTHON_MODULE_PATH match this server."
       );
     }
 

@@ -5,6 +5,8 @@
   "packageManager": "pnpm@10.23.0",
   "engines": { "node": ">=20" },
   "scripts": {
+    "setup:export": "node engine/export/sync-runtime.cjs",
+    "check:export": "node engine/export/sync-runtime.cjs --check-only",
     "dev": "node scripts/dev.mjs",
     "dev:web": "pnpm --filter @sparkdeck/web dev",
     "dev:engine": "node scripts/dev-engine.mjs",

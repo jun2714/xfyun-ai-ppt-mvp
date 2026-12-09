@@ -20,6 +20,7 @@ export function getExportPackageRoot(): string {
 
   const cwd = process.cwd();
   const candidates = [
+    path.join(cwd, "engine", "export", "runtime"),
     path.join(cwd, "..", "export", "runtime"),
     path.join(cwd, "export", "runtime"),
     path.join(cwd, "..", "..", "engine", "export", "runtime"),
